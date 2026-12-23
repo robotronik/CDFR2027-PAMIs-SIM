@@ -1,0 +1,99 @@
+use crate::firmware::{RobotPose, TABLE};
+use crate::game::{BLUE_STABLES, YELLOW_MOATS, Zone};
+use crate::simulation::{Command, FreeDrive, Mode};
+use crate::ui::scene::Scene;
+use crate::ui::table::Layers;
+use crate::ui::theme;
+use crate::ui::widgets::{card, pose_fields};
+use eframe::egui::Ui;
+use egui_material3::{MaterialButton, MaterialChip, MaterialSwitch, chip_set};
+
+const MOUSE_HELP: [&str; 6] = [
+    "Drag an obstacle to move it",
+    "Right-click an obstacle to remove it",
+    "R turns stones",
+    "Drag a PAMI to place it",
+    "Wheel to zoom",
+    "Middle button to pan",
+];
+
+pub fn table(ui: &mut Ui, scene: &Scene, commands: &mut Vec<Command>) {
+    if let Mode::FreeDrive(drive) = scene.world.mode() {
+        card(ui, "Drive", |ui| commands.extend(free_drive(ui, drive)));
+    }
+    card(ui, "Obstacles", |ui| commands.extend(obstacles(ui, scene)));
+}
+
+fn free_drive(ui: &mut Ui, FreeDrive { mut start, mut goal }: FreeDrive) -> Option<Command> {
+    let place = |pose| Some(Command::PlaceRobot { robot: 0, pose });
+    if let Some(stable) = zone_chips(ui, "From", &BLUE_STABLES, start) {
+        return place(stable);
+    }
+    if let Some(moat) = zone_chips(ui, "To", &YELLOW_MOATS, goal) {
+        return Some(Command::SendGoal(moat));
+    }
+    if pose_fields(ui, "Start", &mut start) {
+        return place(on_table(start));
+    }
+    pose_fields(ui, "Target", &mut goal).then(|| Command::SendGoal(on_table(goal)))
+}
+
+// The centre of the zone clicked. The one at `current` is selected, whatever the heading
+fn zone_chips(ui: &mut Ui, name: &str, zones: &[Zone], current: RobotPose) -> Option<RobotPose> {
+    let mut clicked = None;
+    ui.weak(name);
+    chip_set(ui, |ui| {
+        for zone in zones {
+            let mut is_selected = (zone.x, zone.y) == (current.x, current.y);
+            let chip = MaterialChip::filter(zone.name, &mut is_selected).expressive(true);
+            if ui.add(chip).clicked() {
+                clicked = Some(zone.center());
+            }
+        }
+    });
+    clicked
+}
+
+fn on_table(pose: RobotPose) -> RobotPose {
+    RobotPose {
+        x: pose.x.clamp(-TABLE.half_width, TABLE.half_width),
+        y: pose.y.clamp(-TABLE.half_length, TABLE.half_length),
+        ..pose
+    }
+}
+
+fn obstacles(ui: &mut Ui, scene: &Scene) -> Option<Command> {
+    let mut command = None;
+    ui.label(format!("{} on the table", scene.shown.obstacles.len()));
+    ui.horizontal_wrapped(|ui| {
+        if ui.add(MaterialButton::filled_tonal("Start of the match")).clicked() {
+            command = Some(Command::SetObstacles(TABLE.quarries.to_vec()));
+        }
+        if ui.add(MaterialButton::outlined("Remove all")).clicked() {
+            command = Some(Command::SetObstacles(vec![]));
+        }
+    });
+    for line in MOUSE_HELP {
+        ui.weak(line);
+    }
+    command
+}
+
+pub fn display(ui: &mut Ui, layers: &mut Layers, is_dark: &mut bool) {
+    card(ui, "Display", |ui| {
+        chip_set(ui, |ui| {
+            for (name, is_shown) in [
+                ("Cost grid", &mut layers.grid),
+                ("Path", &mut layers.path),
+                ("Trail", &mut layers.trail),
+                ("Zones", &mut layers.zones),
+                ("Arrows", &mut layers.arrows),
+            ] {
+                ui.add(MaterialChip::filter(name, is_shown).expressive(true));
+            }
+        });
+        if ui.add(MaterialSwitch::new(is_dark).text("Dark theme")).changed() {
+            theme::apply(ui.ctx(), *is_dark);
+        }
+    });
+}

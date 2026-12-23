@@ -17,6 +17,7 @@ pub const TRAIL: Color32 = Color32::from_rgb(120, 40, 220);
 pub const GOOD: Color32 = Color32::from_rgb(10, 172, 35);
 pub const WARNING: Color32 = Color32::from_rgb(251, 179, 21);
 pub const BAD: Color32 = Color32::from_rgb(220, 60, 61);
+pub const NEUTRAL: Color32 = Color32::from_rgb(140, 145, 155);
 
 pub fn install(ctx: &Context) {
     egui_material3::fonts::install(ctx);

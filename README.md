@@ -1,8 +1,8 @@
 # PAMI simulator (CDFR 2027)
 
-A desktop app that drives one PAMI on the 2027 table without the robot. It runs the BrainBoard's real pathfinding
-([Brain](https://github.com/robotronik/CDFR2027-PAMIs-CODE-Brain)) and the ControlBoard's real control law
-([Control](https://github.com/robotronik/CDFR2027-PAMIs-CODE-Control)) against a model of the motors, wheels and OTOS.
+A desktop app that shows what the PAMIs do on the 2027 table, without the robots. It runs the real code of the boards:
+the pathfinding, the match logic and the lidar's object finder of the [Brain](https://github.com/robotronik/CDFR2027-PAMIs-CODE-Brain), and the
+control law of the [Control](https://github.com/robotronik/CDFR2027-PAMIs-CODE-Control).
 
 ## Setup
 
@@ -16,32 +16,68 @@ CDFR2027-PAMIs-SIM/
 
 If the firmware repos are elsewhere, set `BRAIN_DIR` and `CONTROL_DIR` to their paths.
 
-## Run
-
 ```sh
-cargo run --release              # the window
-cargo run --release -- sweep     # rank gain sets
+cargo run --release
 cargo test
 ```
 
+## Two modes
+
+**Free drive**: one PAMI goes where you click, around every obstacle on the table. To try the pathfinding and the
+control loop.
+
+**Match** (in the Match tab): up to 4 PAMIs run the Brain's real logic for 100 s, and the PAMIs' points are counted.
+Each one gets its role from `PAMI_CONFIGS`, and starts in a stable until its start pose there is filled in.
+
+To try a role, write it in the Brain (`Attacker.cpp`, `Defender.cpp`), then `cargo run --release` again. Three limits:
+
+- The simulator can't compile ESP-IDF includes (`esp_log.h`…), so keep them out of the roles.
+- A clock read in a role is the PC's, not the simulated one.
+- `waiting()` runs once, just before the start signal.
+
+In a match the simulated PAMI only knows what the real one does today: where the stones *start*. It stops 300 mm
+from what its lidar sees ahead, but doesn't drive around it.
+
+### Lidar
+
+A switch in the Match tab. The yellow dots are what the PAMI you follow knows is there.
+
+- **On**: 500 rays, 10 times per second, given to the Brain's real `scan.cpp`. It also finds the stones, and the logic
+  can't tell them from an opponent yet: **a PAMI stops in front of them, as the real one would**.
+- **Off**: the exact closest point of each robot, and no stones. To try a role without being stopped by the stones.
+
+No noise, no missed points, and the lidar is at the centre of the PAMI (its mount offsets aren't measured yet).
+
+### Score
+
+| Rule | Points |
+|------|--------|
+| opposing moat with at least a part of a PAMI in it at the end | 5 each |
+| a part of a PAMI out of its stable before 85 s | it is removed |
+| still moving at 100 s | -50 |
+| driving into an opponent | -30 |
+
+Only the highest penalty counts, and the total is never negative. Dragging a PAMI puts it back in play and forgets its
+penalties, until the match is over.
+
+Not simulated: attacking an opposing PAMI, the balls, and everything the main robot scores.
+
 ## The window
 
-A rail on the left opens four tabs. Click the open tab to hide it. Each tab is made of cards that fold. The rest is
-the table. Over it: the PAMI's pose and speed, the target and the distance left, and the state (driving, arrived,
-touching, no path, stopped).
+Click a tab on the left to open it, and again to hide it. Over the table: the PAMI, its target and its state. In a
+match, click a PAMI to follow it.
 
 | Tab | Content |
 |-----|---------|
-| Table | stable and moat shortcuts, exact start and target, reset or remove the obstacles, layers, light or dark |
-| Pathfinding | pathfinding on or off, arrival, clearances, travel, target changes, speed and distance plots, path points |
-| Control loop | gains, step metrics, x, y, θ error and wheel command plots |
-| Robot | battery, motor speed and resistance, breakaway duty, backlash, mass, grip, wheel distance |
+| Table | start and target, reset or remove the obstacles, what is drawn, light or dark |
+| Match | mode, time, score, players, lidar |
+| Pathfinding | on or off, how the current move goes, speed, path points |
+| Control loop | gains, errors and wheel commands |
 
 | Action | Effect |
 |--------|--------|
-| Click on the table | send the target. Keep dragging to aim its heading |
-| Drag the PAMI | place it somewhere else |
-| Drag an obstacle | move it, even while the PAMI drives |
+| Click on the table | send the target. Keep dragging to aim its heading (free drive) |
+| Drag a PAMI or an obstacle | move it |
 | Pick a tool (stones, PAMI, main robot), then click | add one. Opponents are round: radius 111 mm (PAMI), 223 mm (main robot) |
 | `R` | turn the stones under the mouse 90° (elsewhere: the next ones added) |
 | `Esc` | cancel a drag, go back to the target tool |
@@ -49,60 +85,19 @@ touching, no path, stopped).
 | Wheel, middle drag | zoom, pan |
 | Space | play or pause |
 
-At the bottom: the tools, play/pause, restart the move, speed (0.25x to 2x) and a timeline.
+- The time runs from the start. It only goes back to 0 with the restart button, another mode or other players.
+- The timeline shows any moment again. Changing the obstacles there first comes back to now, and so does playing.
+- In free drive, the time waits when nothing has moved for 2 s.
+- A new gain acts at once, like on the robot.
 
-- The history covers the current move. It starts again when you send a new target.
-- The time stops by itself 2 s after the PAMI stops (after 60 s if it never does).
-- Changing a gain replays the current move at once, up to the same time (8 s at most). Like the restart button, it
-  starts from rest, with the obstacles where they are now: to compare gains, restart first if you sent the target
-  while the PAMI was driving.
-- With the pathfinding off, the control law gets the target itself. Use this to tune the gains.
+## Simulated robot
 
-## Metrics
+Only what is known: a 7.4 V battery, 280 rpm at 6 V motors, 60 mm wheels at 67.25 mm. Each wheel gets to 63 % of a new
+speed in 0.2 s. That time is an estimate (0.13 to 0.29 s from the parts), so use the simulator to see how the PAMI
+behaves and tune the gains on the real one.
 
-Step response of x, y and θ, measured only with the pathfinding off.
-
-| Metric | Meaning |
-|--------|---------|
-| rise | 10 % to 90 % of the step |
-| settle | time after which the error stays inside the band: 2 % of the step, at least 2 mm / 1° |
-| overshoot | how far past the target it went, in % of the step |
-| ss error | mean absolute error over the last 0.5 s |
-| osc | number of times the error changes sign |
-| saturated | % of the time a wheel is at full duty |
-
-An axis is **SETTLED** if it settles, **SLOW/OVERSHOOT** if it settles after more than 2 s or overshoots by more
-than 20 %, and **NOT SETTLED** otherwise. The thresholds are consts at the top of `src/metrics.rs`.
-
-## Robot model
-
-The window, the tests and the sweep use the same simulation, stepped once per 20 kHz PWM period (50 µs).
-The control law runs every 10 ms, like on the board. The pathfinding plans every 100 ms and its target arrives
-60 ms after the pose was read.
-
-- **Motors**: winding current under drive/brake PWM, back-EMF, the DRV8871 current limit, gear friction (a stopped
-  wheel needs the *breakaway duty* to start) and backlash.
-- **Wheels and robot**: mass, inertia, and wheels that slip past their grip.
-- **OTOS**: the sensor's own Kalman filter, its noise and register resolution. The control law steers on this pose,
-  and the metrics use it too.
-
-Not modelled:
-
-- Battery sag, OTOS scale errors, an uneven table.
-- Contact: the PAMI goes through obstacles. A hit only shows as a negative clearance.
-- Opponents don't move by themselves.
-
-The defaults are in `Robot::default()` (`src/plant.rs`). Battery voltage, motor speed, wheel diameter and wheel
-distance are known. The rest are **estimates** until measured on the robot. Once you measure one, put it there,
-shrink its spread in `varied_robots` (`src/sweep.rs`) and run the sweep again. The firmware's gains were tuned on
-this model, so they are only as good as those estimates.
-
-## Sweep
-
-`cargo run --release -- sweep` scores 420 gain sets on 20 robots that vary around the default one. Then it scores
-the best 8 and the current gains (`*`) on 100 other robots. Lower cost is better: settling time, plus penalties for
-overshoot, a wrong final pose and chatter while holding. Costs that differ by a few percent are a tie: the estimates
-aren't that good.
+Not simulated: friction, slip, sensor errors, and collisions (a PAMI drives through things, and is shown as
+*touching*). Opponents don't move by themselves.
 
 ## Credits
 

@@ -1,44 +1,48 @@
 # AGENTS.md
 
-Desktop simulator for the PAMI robots (Coupe de France de Robotique 2027, Robotronik). One PAMI on the table,
-driven by the Brain's real pathfinding and the ControlBoard's real control law. Rust (egui) on the PC.
-Human docs: [README.md](README.md). **Keep everything as simple as possible.**
+Desktop simulator for the PAMI robots (Coupe de France de Robotique 2027, Robotronik). Rust (egui) on the PC, around
+the real code of the BrainBoard and the ControlBoard. Human docs: [README.md](README.md).
 
 ## Build & test
 
 ```sh
-cargo run --release              # the window
-cargo run --release -- sweep     # rank gain sets
+cargo run --release
 cargo test
+cargo clippy --all-targets -- -D warnings && cargo fmt --check
 ```
 
 The Brain and Control repos are cloned next to this one, or given by `BRAIN_DIR` and `CONTROL_DIR`.
 
 ## Architecture
 
-- `build.rs`: compiles the Brain's `path.cpp` (through `src/brain.cpp`), includes the Control's `control_law.rs`
-  and `robot_state.rs`.
-- `src/simulation.rs`: `Simulation`, the only engine (window, sweep and tests).
-- `src/brain.rs`, `brain.cpp`: FFI to the pathfinding: grid, path, `Obstacle`, planning period and latency.
-- `src/firmware.rs`: the included ControlBoard modules.
-- `src/table.rs`: zones, obstacle sizes, default `Config`, how well a drive went (`Trip`).
-- `src/plant.rs`: `Robot` and its defaults, motor, wheel and robot physics.
-- `src/otos.rs`: OTOS filter, noise and register resolution.
-- `src/metrics.rs`: step-response metrics and their thresholds.
-- `src/sweep.rs`: gain sweep.
-- `src/gui/`: the window: app and layout, table view and mouse, one file per tab, theme, widgets.
-- `assets/`: the playmat picture.
+Four layers. Each one only uses those under it:
+
+- `ui`: the window. It draws a `Snapshot` and sends `Command`s, and never changes the world otherwise.
+  - `app.rs`: layout and command dispatch. `playback.rs`: the time. `toolbar.rs`: the floating bars.
+  - `tabs/`: one file per tab. `table/`: `camera` (screen to mm), `mouse` (in mm only), `painter`, `background`.
+- `simulation`: no window code. `world.rs` has the time, the obstacles and the `Robot`s, and records a snapshot every
+  10 ms in `history.rs`. `mode.rs`: free drive or match. `robot.rs`: Brain, control law and `body.rs` of one PAMI.
+  `lidar.rs`: what it sees. `referee.rs`: applies the rules during a match. `drive.rs`: how well a move went.
+- `game`: the 2027 rules: `table.rs` (zones, sizes), `score.rs`.
+- `firmware`: the boards' code. `build.rs` compiles the Brain's `path.cpp`, `scan.cpp` and `components/logic` (all
+  but `LogicTask.cpp`) with `brain.cpp`, and includes the Control's `control_law.rs` and `robot_state.rs`.
+  `brainDecide` follows `LogicTask::cycle`: keep them in step.
 
 ## Rules
 
-- The firmware code is included by `build.rs`, never copied: fix it in its own repo.
-- On screen, right is table y and down is table x.
-- The sweep output must not change unless the physics or the control law did.
+- The firmware code is included, never copied: fix it in its own repo.
+- A match shows the robot as it is. Don't give a PAMI information the real one doesn't have.
+- No robot parameter that nobody measured, unless it is named and explained as an estimate.
+- Table frame: mm from the centre, x across, y along. On screen, right is y and down is x.
 - Commit messages: `(type:) summary`. Don't commit `.claude/`.
 
-## Code conventions
+## Code style
 
-Same as the Control repo's `AGENTS.md`:
-- Booleans read as a question, functions that wait say so.
-- One job per function. Name each condition instead of chaining them. No bare numbers.
-- Comments: only the non-obvious why, in one `//` line.
+Code a first-year member can read. When in doubt, the simpler version.
+
+- Names say what a thing is, without a comment. Booleans read as a question.
+- One job per function, about 30 lines at most. Name each condition instead of chaining them.
+- About 250 lines per file, one subject each. `foo.rs` + `foo/` modules; the root file only has `mod`s and `pub use`,
+  unless it is itself the subject (`ui/table.rs`).
+- No bare numbers: name them.
+- Comments: only the why the code can't show, in one line.
