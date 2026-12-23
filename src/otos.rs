@@ -1,8 +1,8 @@
 // What the control law sees: the OTOS's own Kalman filter, noise and register resolution.
 // Filter gains and the 2.4 ms loop come from its firmware (main.cpp, otosKalmanFilter.cpp)
 
+use crate::firmware::robot_state::{RobotPose, RobotVel, wrap_angle};
 use crate::plant::Plant;
-use crate::robot_state::{RobotPose, RobotVel, wrap_angle};
 use std::f64::consts::{PI, TAU};
 
 pub const LOOP_S: f64 = 2.4e-3;

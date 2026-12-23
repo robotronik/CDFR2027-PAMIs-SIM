@@ -1,3 +1,22 @@
+// How well each axis went to its target, graded for the display
+
+use crate::firmware::control_law::FULL_DUTY;
+use crate::firmware::robot_state::{RobotPose, wrap_angle};
+use crate::simulation::{Sample, Simulation};
+
+// Colour thresholds, lower is better: (green up to, yellow up to), red above
+const RISE_TIME_S: (f32, f32) = (1.0, 2.0);
+const SETTLING_TIME_S: (f32, f32) = (1.0, 2.0);
+const OVERSHOOT_PCT: (f32, f32) = (5.0, 20.0);
+// In multiples of the settling band
+const STEADY_STATE_BANDS: (f32, f32) = (1.0, 5.0);
+const SIGN_CHANGES: (f32, f32) = (2.0, 6.0);
+pub const SATURATION_PCT: (f32, f32) = (20.0, 50.0);
+
+// Metrics table columns after the axis name
+pub const COLUMNS: [&str; 6] = ["step", "rise", "settle", "overshoot", "ss error", "osc"];
+pub const AXES: [(&str, &str); 3] = [("x", "mm"), ("y", "mm"), ("θ", "°")];
+
 pub struct AxisMetrics {
     pub step: f32,
     // None when the step is ~zero, or the response never gets there
@@ -11,9 +30,7 @@ pub struct AxisMetrics {
 }
 
 // min_band: settling band floor, in the axis unit (2 mm, 1°)
-pub fn analyze(
-    times: &[f32], values: &[f32], start: f32, target: f32, min_band: f32,
-) -> AxisMetrics {
+fn analyze(times: &[f32], values: &[f32], start: f32, target: f32, min_band: f32) -> AxisMetrics {
     let step = target - start;
     let band = (0.02 * step.abs()).max(min_band);
     let has_step = step.abs() > min_band;
@@ -59,6 +76,96 @@ pub fn analyze(
         sign_changes,
         band,
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Grade {
+    Good,
+    Warn,
+    Bad,
+}
+
+impl Grade {
+    pub fn of(value: f32, (good, warn): (f32, f32)) -> Self {
+        if value <= good {
+            Grade::Good
+        } else if value <= warn {
+            Grade::Warn
+        } else {
+            Grade::Bad
+        }
+    }
+}
+
+fn verdict(m: &AxisMetrics) -> Grade {
+    match m.settling_time {
+        None => Grade::Bad,
+        Some(t) if t > SETTLING_TIME_S.1 || m.overshoot_pct.unwrap_or(0.0) > OVERSHOOT_PCT.1 => {
+            Grade::Warn
+        }
+        Some(_) => Grade::Good,
+    }
+}
+
+pub fn verdict_text(grade: Grade) -> &'static str {
+    match grade {
+        Grade::Good => "SETTLED",
+        Grade::Warn => "SLOW/OVERSHOOT",
+        Grade::Bad => "NOT SETTLED",
+    }
+}
+
+// Cells in COLUMNS order with their grade, and the axis verdict
+pub fn metric_cells(unit: &str, m: &AxisMetrics) -> ([(String, Option<Grade>); 6], Grade) {
+    let seconds = |t: Option<f32>, thresholds| match t {
+        Some(t) => (format!("{t:.2} s"), Some(Grade::of(t, thresholds))),
+        None => ("never".to_string(), Some(Grade::Bad)),
+    };
+    let dash = || ("—".to_string(), None);
+    let rise = if m.overshoot_pct.is_some() { seconds(m.rise_time, RISE_TIME_S) } else { dash() };
+    let overshoot = match m.overshoot_pct {
+        Some(o) => (format!("{o:.1} %"), Some(Grade::of(o, OVERSHOOT_PCT))),
+        None => dash(),
+    };
+    let cells = [
+        (format!("{:.1} {unit}", m.step), None),
+        rise,
+        seconds(m.settling_time, SETTLING_TIME_S),
+        overshoot,
+        (
+            format!("{:.2} {unit}", m.steady_state_error),
+            Some(Grade::of(m.steady_state_error / m.band, STEADY_STATE_BANDS)),
+        ),
+        (m.sign_changes.to_string(), Some(Grade::of(m.sign_changes as f32, SIGN_CHANGES))),
+    ];
+    (cells, verdict(m))
+}
+
+// Unwrapped theta target, so the metrics follow the shortest rotation the controller takes
+pub fn axis_metrics(simulation: &Simulation) -> [AxisMetrics; 3] {
+    let samples = &simulation.samples;
+    let (s, t) = (simulation.config().start, simulation.config().goal);
+    let times: Vec<f32> = samples.iter().map(|s| s.t).collect();
+    let series =
+        |f: fn(&RobotPose) -> f32| samples.iter().map(|s| f(&s.measured)).collect::<Vec<_>>();
+    let theta_target = s.theta + wrap_angle(t.theta - s.theta);
+    [
+        analyze(&times, &series(|p| p.x), s.x, t.x, 2.0),
+        analyze(&times, &series(|p| p.y), s.y, t.y, 2.0),
+        analyze(
+            &times,
+            &series(|p| p.theta.to_degrees()),
+            s.theta.to_degrees(),
+            theta_target.to_degrees(),
+            1.0,
+        ),
+    ]
+}
+
+pub fn saturation_pct(samples: &[Sample]) -> f32 {
+    let saturated =
+        samples.iter().filter(|s| s.commands.iter().any(|c| c.unsigned_abs() >= FULL_DUTY)).count();
+    100.0 * saturated as f32 / samples.len() as f32
 }
 
 #[cfg(test)]

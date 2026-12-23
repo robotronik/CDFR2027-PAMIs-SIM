@@ -1,5 +1,5 @@
-use crate::control_law::{ControlParams, WHEEL_ANGLES};
-use crate::robot_state::{RobotPose, RobotVel};
+use crate::firmware::control_law::{ControlParams, WHEEL_ANGLES};
+use crate::firmware::robot_state::{RobotPose, RobotVel};
 use std::f64::consts::PI;
 
 // One step is one 20 kHz PWM period, in s

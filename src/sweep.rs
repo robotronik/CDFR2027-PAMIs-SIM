@@ -1,10 +1,10 @@
 // `cargo run --release -- sweep`: scores many gains on robots that vary around Robot::default()
 
-use crate::control_law::ControlParams;
+use crate::firmware::control_law::ControlParams;
+use crate::firmware::robot_state::{RobotPose, wrap_angle};
 use crate::otos::Rng;
 use crate::plant::Robot;
-use crate::robot_state::{RobotPose, wrap_angle};
-use crate::{SUBSTEPS, SimConfig, simulate};
+use crate::simulation::{Config, SUBSTEPS, Simulation};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -99,10 +99,16 @@ struct MoveResult {
 
 // Judged on the OTOS pose: odometry drift isn't the control law's fault
 fn run_move(robot: Robot, params: ControlParams, target: RobotPose, seed: u64) -> MoveResult {
-    let start = RobotPose::default();
-    let duration = MOVE_DURATION_S;
-    let config = SimConfig { start, target, params, robot, duration, seed, is_on_table: false };
-    let samples = simulate(&config).samples;
+    let mut simulation = Simulation::new(Config {
+        start: RobotPose::default(),
+        goal: target,
+        params,
+        robot,
+        uses_pathfinding: false,
+        obstacles: vec![],
+        seed,
+    });
+    simulation.advance(MOVE_DURATION_S as f64);
     let distance = target.x.hypot(target.y);
 
     let mut result = MoveResult {
@@ -113,7 +119,7 @@ fn run_move(robot: Robot, params: ControlParams, target: RobotPose, seed: u64) -
         hold_duty: 0.0,
     };
     let mut held_ticks = 0.0;
-    for sample in samples.iter().step_by(SUBSTEPS as usize) {
+    for sample in simulation.samples.iter().step_by(SUBSTEPS) {
         let pose = sample.measured;
         let error_mm = (target.x - pose.x).hypot(target.y - pose.y);
         let error_deg = wrap_angle(target.theta - pose.theta).to_degrees().abs();
