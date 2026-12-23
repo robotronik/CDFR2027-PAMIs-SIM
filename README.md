@@ -1,22 +1,33 @@
 # PAMI simulator (CDFR 2027)
 
-A desktop app that shows what the PAMIs do on the 2027 table, without the robots. It runs the real code of the boards:
-the pathfinding, the match logic and the lidar's object finder of the [Brain](https://github.com/robotronik/CDFR2027-PAMIs-CODE-Brain), and the
-control law of the [Control](https://github.com/robotronik/CDFR2027-PAMIs-CODE-Control).
+Simulator for the CDFR2027 SIMAs (PAMIs in French), written in Rust with [egui](https://github.com/emilk/egui).
+
+**ENTIRELY MADE BY AI! Modify at the risk of your own sanity**
+
+![A PAMI driving to a moat](assets/screenshot.png)
+
+It shows what the PAMIs do on the 2027 table, without the robots, with the real code of the boards:
+
+- the pathfinding, the match logic and the lidar's object finder of the
+  [Brain](https://github.com/robotronik/CDFR2027-PAMIs-CODE-Brain)
+- the control law of the [Control](https://github.com/robotronik/CDFR2027-PAMIs-CODE-Control)
 
 ## Setup
 
 You need stable Rust and a C++20 compiler. No ESP toolchain, no board. Clone the three repos side by side:
 
+```sh
+git clone -b feat/sim https://github.com/robotronik/CDFR2027-PAMIs-CODE-Brain
+git clone https://github.com/robotronik/CDFR2027-PAMIs-CODE-Control
+git clone https://github.com/robotronik/CDFR2027-PAMIs-SIM
 ```
-CDFR2027-PAMIs-CODE-Brain/
-CDFR2027-PAMIs-CODE-Control/
-CDFR2027-PAMIs-SIM/
-```
+
+The Brain has to be on `feat/sim` until that branch is merged.
 
 If the firmware repos are elsewhere, set `BRAIN_DIR` and `CONTROL_DIR` to their paths.
 
 ```sh
+cd CDFR2027-PAMIs-SIM
 cargo run --release
 cargo test
 ```
@@ -35,8 +46,8 @@ To try a role, write it in the Brain (`Attacker.cpp`, `Defender.cpp`), then `car
 - A clock read in a role is the PC's, not the simulated one.
 - `waiting()` runs once, just before the start signal.
 
-In a match the simulated PAMI only knows what the real one does today: where the stones *start*. It doesn't
-drive around the opponents, and only stops in front of them with the [lidar](#lidar) on.
+In a match the simulated PAMI only knows what the real one does today: where the stones *start*. It
+doesn't drive around the opponents, and only stops in front of them with the [lidar](#lidar) on.
 
 ### Score
 
