@@ -26,7 +26,7 @@ fn gains(ui: &mut Ui, mut gains: ControlParams) -> Option<Command> {
     is_changed |= slider(ui, "Integral limit", "mm·s", &mut gains.integral_limit, 0.0..=20.0);
     is_changed |= slider(ui, "Wheel distance", "mm", &mut gains.wheel_distance, 30.0..=150.0);
     is_changed |= slider(ui, "Max wheel speed", "mm/s", &mut gains.max_wheel_speed, 500.0..=2000.0);
-    if ui.add(MaterialButton::outlined("Firmware's gains")).clicked() {
+    if ui.add(MaterialButton::outlined("Reset to default")).clicked() {
         return Some(Command::SetGains(ControlParams::DEFAULT));
     }
     ui.weak("Only a trend: the simulated motors are simplified, so tune on the real robot");
