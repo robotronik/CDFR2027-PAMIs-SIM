@@ -1,8 +1,10 @@
 # PAMI simulator (CDFR 2027)
 
-Simulator for the CDFR2027 SIMAs (PAMIs in French), written in Rust with [egui](https://github.com/emilk/egui).
+> [!CAUTION]
+> # 🤖 ENTIRELY MADE BY AI! 🤖
+> ## Modify at the risk of your own sanity
 
-**ENTIRELY MADE BY AI! Modify at the risk of your own sanity**
+Simulator for the CDFR2027 SIMAs (PAMIs in French), written in Rust with [egui](https://github.com/emilk/egui).
 
 ![A PAMI driving to a moat](assets/screenshot.png)
 
