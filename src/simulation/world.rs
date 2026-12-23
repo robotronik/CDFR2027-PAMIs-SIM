@@ -24,7 +24,6 @@ pub enum Command {
     SetObstacles(Vec<Obstacle>),
     SetGains(ControlParams),
     UsePathfinding(bool),
-    // Only matters in a match
     UseLidar(bool),
     DriveFreely,
     // From 0 s
@@ -60,7 +59,8 @@ impl World {
             obstacles: TABLE.quarries.into(),
             gains: ControlParams::DEFAULT,
             uses_pathfinding: true,
-            uses_lidar: true,
+            // Until the Brain can tell the stones from an opponent, it would stop in front of them
+            uses_lidar: false,
         };
         Self::begin(Mode::across_the_table(), settings)
     }

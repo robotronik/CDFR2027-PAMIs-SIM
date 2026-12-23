@@ -46,7 +46,7 @@ pub struct RobotState {
     // What the control law drives to. None: stopped
     pub target: Option<RobotPose>,
     pub commands: [i16; 3],
-    // The objects it knows around it, only in a match
+    // What its lidar finds, nothing without it
     pub seen: Vec<Point>,
     // From its edge to the closest obstacle or robot: negative when they touch, infinite without one
     pub clearance_mm: f32,
@@ -155,13 +155,8 @@ impl Robot {
     }
 
     fn look(&mut self, around: &Surroundings) {
-        let pose = self.state.pose;
-        self.state.seen = match self.driver {
-            // Nothing stops it
-            Driver::Mouse(_) => vec![],
-            Driver::Logic(_) if around.uses_lidar => lidar::scan(pose, around.obstacles),
-            Driver::Logic(_) => lidar::closest_points_of_robots(pose, around.obstacles),
-        };
+        self.state.seen =
+            if around.uses_lidar { lidar::scan(self.state.pose, around.obstacles) } else { vec![] };
     }
 
     fn decide(&mut self, around: &Surroundings) {
@@ -169,7 +164,12 @@ impl Robot {
         let target = match &mut self.driver {
             Driver::Mouse(goal) => {
                 self.state.goal = Some(*goal);
-                trajectory.and_then(|trajectory| trajectory.points.first()).copied()
+                let next = trajectory.and_then(|trajectory| trajectory.points.first()).copied();
+                let is_blocked = next.is_some_and(|target| {
+                    firmware::is_blocked(self.state.pose, target, &self.state.seen)
+                });
+                self.state.is_emergency_stop = is_blocked;
+                if is_blocked { None } else { next }
             }
             Driver::Logic(logic) => {
                 let elapsed_ms = (around.tick * TICK_MS) as i64;

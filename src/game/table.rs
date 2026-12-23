@@ -104,13 +104,6 @@ impl Obstacle {
         // Not hypot: it is much slower, and the lidar needs this a lot
         (dx * dx + dy * dy).sqrt() - self.radius
     }
-
-    // Of a robot
-    pub fn closest_point_to(&self, pose: RobotPose) -> Point {
-        let (dx, dy) = (pose.x - self.x, pose.y - self.y);
-        let ratio = (self.radius / dx.hypot(dy)).min(1.0);
-        Point { x: self.x + dx * ratio, y: self.y + dy * ratio }
-    }
 }
 
 #[cfg(test)]

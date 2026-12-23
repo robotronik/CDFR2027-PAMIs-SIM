@@ -88,6 +88,9 @@ unsafe extern "C" {
     fn brainFindObjects(
         rotation: *const ScanPoint, count: usize, objects: *mut Point, max_objects: usize,
     ) -> usize;
+    fn brainIsBlocked(
+        pose: *const Pose, target: *const Pose, seen: *const Point, seen_count: usize,
+    ) -> bool;
     fn brainPlayer(index: usize) -> RawPlayer;
     safe fn brainPhaseName(elapsed_ms: i64) -> *const c_char;
     fn brainCreateLogic(player: usize) -> *mut RawLogic;
@@ -180,6 +183,12 @@ pub fn find_objects(rotation: &[ScanPoint]) -> Vec<Point> {
     };
     objects.truncate(count);
     objects
+}
+
+// The emergency stop, for a PAMI that drives without the logic
+pub fn is_blocked(pose: RobotPose, target: RobotPose, seen: &[Point]) -> bool {
+    // SAFETY: only reads the poses and the points
+    unsafe { brainIsBlocked(&pose.into(), &target.into(), seen.as_ptr(), seen.len()) }
 }
 
 // One line of PAMI_CONFIGS

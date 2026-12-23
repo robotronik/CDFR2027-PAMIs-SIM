@@ -158,3 +158,20 @@ fn a_new_drive_begins_at_0_s_with_its_start_and_goal() {
     assert_eq!(world.history().now().robots[0].goal, Some(goal));
     assert!(current_drive(&world).arrival_s.is_some());
 }
+
+#[test]
+fn the_lidar_stops_a_pami_in_both_modes_and_nothing_does_without_it() {
+    for is_match in [false, true] {
+        for uses_lidar in [false, true] {
+            let mut world = if is_match { new_match(ALL) } else { World::new() };
+            world.execute(Command::UseLidar(uses_lidar));
+            world.advance(ticks(5.0));
+            let robot = &world.history().now().robots[0];
+            assert_eq!(!robot.seen.is_empty(), uses_lidar);
+            if !is_match {
+                assert_eq!(robot.is_emergency_stop, uses_lidar);
+                assert_eq!(current_drive(&world).arrival_s.is_some(), !uses_lidar);
+            }
+        }
+    }
+}

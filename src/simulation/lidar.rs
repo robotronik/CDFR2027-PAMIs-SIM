@@ -1,4 +1,4 @@
-// Where a PAMI sees things. The Brain stops in front of them
+// What a PAMI sees around it. The Brain stops in front of it
 
 use crate::firmware::{Obstacle, Point, RobotPose, ScanPoint, find_objects, lidar_to_table};
 
@@ -38,12 +38,6 @@ fn distance_to_first_hit(degrees: f32, pose: RobotPose, obstacles: &[Obstacle]) 
     BACKGROUND_MM
 }
 
-// Without the lidar: the exact closest point of each robot, and no stones
-pub fn closest_points_of_robots(pose: RobotPose, obstacles: &[Obstacle]) -> Vec<Point> {
-    let robots = obstacles.iter().filter(|obstacle| obstacle.is_robot());
-    robots.map(|robot| robot.closest_point_to(pose)).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -55,10 +49,6 @@ mod tests {
     fn a_robot_is_seen_near_its_closest_side() {
         let robot = Obstacle::robot(600.0, 0.0, MAIN_ROBOT_RADIUS);
         let closest = 600.0 - MAIN_ROBOT_RADIUS;
-        let [exact] = closest_points_of_robots(ORIGIN, &[robot])[..] else {
-            panic!("one robot");
-        };
-        assert_eq!((exact.x, exact.y), (closest, 0.0));
         // Straight ahead, where a rotation starts and ends, the Brain finds it in two halves
         for (theta, count) in [(0.0, 2), (2.0, 1)] {
             let seen = scan(RobotPose { theta, ..ORIGIN }, &[robot]);
@@ -68,13 +58,10 @@ mod tests {
     }
 
     #[test]
-    fn only_the_lidar_sees_stones_and_it_ignores_what_is_near_the_border() {
+    fn stones_are_seen_but_not_what_is_near_the_border() {
         let stones = [Obstacle::stones(0.0, 500.0)];
         assert_eq!(scan(ORIGIN, &stones).len(), 1);
-        assert!(closest_points_of_robots(ORIGIN, &stones).is_empty());
-
         let in_a_stable = [Obstacle::robot(-900.0, 1430.0, 70.0)];
         assert!(scan(ORIGIN, &in_a_stable).is_empty());
-        assert_eq!(closest_points_of_robots(ORIGIN, &in_a_stable).len(), 1);
     }
 }

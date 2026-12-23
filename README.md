@@ -35,18 +35,8 @@ To try a role, write it in the Brain (`Attacker.cpp`, `Defender.cpp`), then `car
 - A clock read in a role is the PC's, not the simulated one.
 - `waiting()` runs once, just before the start signal.
 
-In a match the simulated PAMI only knows what the real one does today: where the stones *start*. It stops 300 mm
-from what its lidar sees ahead, but doesn't drive around it.
-
-### Lidar
-
-A switch in the Match tab. The yellow dots are what the PAMI you follow knows is there.
-
-- **On**: 500 rays, 10 times per second, given to the Brain's real `scan.cpp`. It also finds the stones, and the logic
-  can't tell them from an opponent yet: **a PAMI stops in front of them, as the real one would**.
-- **Off**: the exact closest point of each robot, and no stones. To try a role without being stopped by the stones.
-
-No noise, no missed points, and the lidar is at the centre of the PAMI (its mount offsets aren't measured yet).
+In a match the simulated PAMI only knows what the real one does today: where the stones *start*. It doesn't
+drive around the opponents, and only stops in front of them with the [lidar](#lidar) on.
 
 ### Score
 
@@ -62,6 +52,19 @@ penalties, until the match is over.
 
 Not simulated: attacking an opposing PAMI, the balls, and everything the main robot scores.
 
+## Lidar
+
+A switch in the Table tab, for both modes. Off at first.
+
+- **On**: 500 rays, 10 times per second, given to the Brain's real `scan.cpp`. The PAMI stops 300 mm from what is found
+  ahead, with the Brain's real emergency stop. The yellow dots are what the PAMI you follow sees.
+- **Off**: it sees nothing, so nothing stops it.
+
+The Brain can't tell the stones from an opponent yet: with the lidar on, **a PAMI also stops in front of the stones, as
+the real one would**.
+
+No noise, no missed points, and the lidar is at the centre of the PAMI (its mount offsets aren't measured yet).
+
 ## The window
 
 Click a tab on the left to open it, and again to hide it. Over the table: the PAMI, its target and its state. In a
@@ -69,8 +72,8 @@ match, click a PAMI to follow it.
 
 | Tab | Content |
 |-----|---------|
-| Table | start and target (a change starts the drive again from 0 s), reset or remove the obstacles, what is drawn, light or dark |
-| Match | mode, time, score, players, lidar |
+| Table | start and target (a change starts the drive again from 0 s), lidar, reset or remove the obstacles, what is drawn, light or dark |
+| Match | mode, time, score, players |
 | Pathfinding | on or off, how the current move goes, speed, path points |
 | Control loop | gains, errors and wheel commands |
 

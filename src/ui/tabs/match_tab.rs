@@ -16,7 +16,6 @@ pub fn match_tab(ui: &mut Ui, scene: &Scene, commands: &mut Vec<Command>) {
         card(ui, "Match", |ui| commands.extend(clock(ui, scene)));
         card(ui, "Score", |ui| show_score(ui, score, scene.shown.time_s));
         card(ui, "Players", |ui| commands.extend(choose_players(ui, scene, players)));
-        card(ui, "Lidar", |ui| commands.extend(lidar_switch(ui, scene)));
     }
 }
 
@@ -62,17 +61,6 @@ fn choose_players(ui: &mut Ui, scene: &Scene, mut players: Players) -> Option<Co
     }
     ui.weak("Changing the players starts the match again. Click a PAMI to follow it");
     is_changed.then_some(Command::StartMatch(players))
-}
-
-fn lidar_switch(ui: &mut Ui, scene: &Scene) -> Option<Command> {
-    let mut is_used = scene.world.uses_lidar();
-    let is_changed = ui.add(MaterialSwitch::new(&mut is_used).text("Simulate the lidar")).changed();
-    ui.weak(if is_used {
-        "The dots: what the BrainBoard's real code finds in each rotation, stones included"
-    } else {
-        "The dots: the exact closest point of each robot, and no stones"
-    });
-    is_changed.then_some(Command::UseLidar(is_used))
 }
 
 fn player_status(robot: &RobotState) -> String {

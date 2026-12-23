@@ -70,6 +70,11 @@ extern "C" size_t brainFindObjects(const ScanPoint* rotation, size_t count, Poin
     return foundCount;
 }
 
+// seen: the objects around
+extern "C" bool brainIsBlocked(const Pose* pose, const Pose* target, const Point* seen, size_t seenCount) {
+    return isBlocked({false, *target}, {*pose, {}}, {seen, seen + seenCount});
+}
+
 struct Player {
     int id;
     const char* role;
