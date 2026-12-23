@@ -27,6 +27,8 @@ pub enum Command {
     // Only matters in a match
     UseLidar(bool),
     DriveFreely,
+    // From 0 s
+    StartDrive(FreeDrive),
     StartMatch(Players),
     SkipToAttack,
     Restart,
@@ -126,6 +128,7 @@ impl World {
             Command::UsePathfinding(is_used) => self.settings.uses_pathfinding = is_used,
             Command::UseLidar(is_used) => self.settings.uses_lidar = is_used,
             Command::DriveFreely => self.begin_again(Mode::across_the_table()),
+            Command::StartDrive(drive) => self.begin_again(Mode::FreeDrive(drive)),
             Command::StartMatch(players) => self.begin_again(Mode::Match(players)),
             Command::SkipToAttack => self.advance(ATTACK_START_TICK.saturating_sub(self.tick)),
             Command::Restart => self.begin_again(self.mode),
@@ -141,7 +144,7 @@ impl World {
 
     fn send_goal(&mut self, goal: RobotPose) {
         if let (Mode::FreeDrive(drive), [robot]) = (&mut self.mode, &mut self.robots[..]) {
-            *drive = FreeDrive { start: robot.state.pose, goal };
+            drive.goal = goal;
             robot.send_to(goal);
             self.move_start_tick = self.tick;
         }

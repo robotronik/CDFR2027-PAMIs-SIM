@@ -24,18 +24,18 @@ pub fn table(ui: &mut Ui, scene: &Scene, commands: &mut Vec<Command>) {
     card(ui, "Obstacles", |ui| commands.extend(obstacles(ui, scene)));
 }
 
+// Any change starts the drive again, from its start
 fn free_drive(ui: &mut Ui, FreeDrive { mut start, mut goal }: FreeDrive) -> Option<Command> {
-    let place = |pose| Some(Command::PlaceRobot { robot: 0, pose });
-    if let Some(stable) = zone_chips(ui, "From", &BLUE_STABLES, start) {
-        return place(stable);
-    }
-    if let Some(moat) = zone_chips(ui, "To", &YELLOW_MOATS, goal) {
-        return Some(Command::SendGoal(moat));
-    }
-    if pose_fields(ui, "Start", &mut start) {
-        return place(on_table(start));
-    }
-    pose_fields(ui, "Target", &mut goal).then(|| Command::SendGoal(on_table(goal)))
+    let stable = zone_chips(ui, "From", &BLUE_STABLES, start);
+    let moat = zone_chips(ui, "To", &YELLOW_MOATS, goal);
+    let is_edited = pose_fields(ui, "Start", &mut start) | pose_fields(ui, "Target", &mut goal);
+    let is_changed = is_edited || stable.is_some() || moat.is_some();
+    is_changed.then(|| {
+        Command::StartDrive(FreeDrive {
+            start: on_table(stable.unwrap_or(start)),
+            goal: on_table(moat.unwrap_or(goal)),
+        })
+    })
 }
 
 // The centre of the zone clicked. The one at `current` is selected, whatever the heading

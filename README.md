@@ -69,7 +69,7 @@ match, click a PAMI to follow it.
 
 | Tab | Content |
 |-----|---------|
-| Table | start and target, reset or remove the obstacles, what is drawn, light or dark |
+| Table | start and target (a change starts the drive again from 0 s), reset or remove the obstacles, what is drawn, light or dark |
 | Match | mode, time, score, players, lidar |
 | Pathfinding | on or off, how the current move goes, speed, path points |
 | Control loop | gains, errors and wheel commands |
@@ -85,7 +85,8 @@ match, click a PAMI to follow it.
 | Wheel, middle drag | zoom, pan |
 | Space | play or pause |
 
-- The time runs from the start. It only goes back to 0 with the restart button, another mode or other players.
+- The time runs from the start. It only goes back to 0 with the restart button, the start and target of the Table
+  tab, another mode or other players. A click on the table sends a new target without stopping the time.
 - The timeline shows any moment again. Changing the obstacles there first comes back to now, and so does playing.
 - In free drive, the time waits when nothing has moved for 2 s.
 - A new gain acts at once, like on the robot.

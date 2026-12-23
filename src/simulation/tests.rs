@@ -135,3 +135,26 @@ fn a_pami_in_a_moat_scores_and_one_out_too_early_is_removed() {
     place(&mut world, BLUE_STABLES[0].center());
     assert_eq!(points(&world), 5);
 }
+
+#[test]
+fn a_goal_sent_while_driving_keeps_the_start() {
+    let mut world = World::new();
+    let start = world.history().now().robots[0].pose;
+    world.advance(ticks(1.0));
+    world.execute(Command::SendGoal(YELLOW_MOATS[0].center()));
+    world.execute(Command::Restart);
+    assert_eq!(world.history().now().robots[0].pose, start);
+}
+
+#[test]
+fn a_new_drive_begins_at_0_s_with_its_start_and_goal() {
+    let mut world = World::new();
+    world.advance(ticks(1.0));
+    let (start, goal) = (BLUE_STABLES[0].center(), YELLOW_MOATS[1].center());
+    world.execute(Command::StartDrive(FreeDrive { start, goal }));
+    let now = world.history().now();
+    assert_eq!((now.time_s, now.robots[0].pose), (0.0, start));
+    world.advance(ticks(8.0));
+    assert_eq!(world.history().now().robots[0].goal, Some(goal));
+    assert!(current_drive(&world).arrival_s.is_some());
+}
