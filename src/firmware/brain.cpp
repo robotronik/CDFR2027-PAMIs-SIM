@@ -11,7 +11,6 @@
 #include "logic/Defender.hpp"
 #include "logic/identity.hpp"
 #include "logic/match.hpp"
-#include "logic/move.hpp"
 
 struct Table {
     size_t lines;
@@ -71,8 +70,8 @@ extern "C" size_t brainFindObjects(const ScanPoint* rotation, size_t count, Poin
 }
 
 // seen: the objects around
-extern "C" bool brainIsBlocked(const Pose* pose, const Pose* target, const Point* seen, size_t seenCount) {
-    return isBlocked({false, *target}, {*pose, {}}, {seen, seen + seenCount});
+extern "C" bool brainMustStop(const Pose* pose, const Pose* target, const Point* seen, size_t seenCount) {
+    return mustStop(*pose, *target, {seen, seen + seenCount}, STOP_DISTANCE_MM);
 }
 
 struct Player {
@@ -90,7 +89,7 @@ extern "C" const char* brainPhaseName(int64_t elapsedMs) {
     return phaseName(matchPhase(true, elapsedMs));
 }
 
-// LogicTask, without FreeRTOS and the SPI link
+// A role and what LogicTask gives it
 struct Logic {
     std::unique_ptr<Role> role;
     RobotState state;
@@ -124,23 +123,10 @@ extern "C" void brainDestroyLogic(Logic* logic) {
     delete logic;
 }
 
-struct Decision {
-    bool hasGoal;
-    bool isStopped;
-    bool isBlocked;
-    Pose goal;
-    Pose target;
-};
-
-// One LogicTask::cycle. points: the last path planned, for plannedGoal. seen: the objects around
-extern "C" Decision brainDecide(Logic* logic, int64_t elapsedMs, const Pose* pose, const Pose* plannedGoal,
-                                const Pose* points, size_t pointCount, const Point* seen, size_t seenCount) {
+// Writes the goal. False: the role wants to stay there
+extern "C" bool brainRunRole(Logic* logic, int64_t elapsedMs, const Pose* pose, Pose* goal) {
     logic->state.pose = *pose;
-    Goal goal = runRole(*logic, matchPhase(true, elapsedMs));
-    Move move = STOP;
-    if (goal.pose) {
-        move = followTrajectory({*plannedGoal, {points, points + pointCount}}, *goal.pose);
-    }
-    bool blocked = isBlocked(move, logic->state, {seen, seen + seenCount});
-    return {goal.pose.has_value(), move.stop || blocked, blocked, goal.pose.value_or(Pose{}), move.target};
+    std::optional<Pose> wanted = runRole(*logic, matchPhase(true, elapsedMs)).pose;
+    *goal = wanted.value_or(Pose{});
+    return wanted.has_value();
 }

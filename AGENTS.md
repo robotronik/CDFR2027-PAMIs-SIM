@@ -26,7 +26,7 @@ Four layers. Each one only uses those under it:
 - `game`: the 2027 rules: `table.rs` (zones, sizes), `score.rs`.
 - `firmware`: the boards' code. `build.rs` compiles the Brain's `path.cpp`, `scan.cpp` and `components/logic` (all
   but `LogicTask.cpp`) with `brain.cpp`, and includes the Control's `control_law.rs` and `robot_state.rs`.
-  `brainDecide` follows `LogicTask::cycle`: keep them in step.
+  `Robot::decide` follows `LogicTask::cycle`: keep them in step.
 
 ## Rules
 

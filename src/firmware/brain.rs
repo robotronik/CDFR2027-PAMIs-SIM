@@ -64,15 +64,6 @@ struct RawPlayer {
 }
 
 #[repr(C)]
-struct RawDecision {
-    has_goal: bool,
-    is_stopped: bool,
-    is_blocked: bool,
-    goal: Pose,
-    target: Pose,
-}
-
-#[repr(C)]
 struct RawLogic {
     _private: [u8; 0],
 }
@@ -88,17 +79,16 @@ unsafe extern "C" {
     fn brainFindObjects(
         rotation: *const ScanPoint, count: usize, objects: *mut Point, max_objects: usize,
     ) -> usize;
-    fn brainIsBlocked(
+    fn brainMustStop(
         pose: *const Pose, target: *const Pose, seen: *const Point, seen_count: usize,
     ) -> bool;
     fn brainPlayer(index: usize) -> RawPlayer;
     safe fn brainPhaseName(elapsed_ms: i64) -> *const c_char;
     fn brainCreateLogic(player: usize) -> *mut RawLogic;
     fn brainDestroyLogic(logic: *mut RawLogic);
-    fn brainDecide(
-        logic: *mut RawLogic, elapsed_ms: i64, pose: *const Pose, planned_goal: *const Pose,
-        points: *const Pose, point_count: usize, seen: *const Point, seen_count: usize,
-    ) -> RawDecision;
+    fn brainRunRole(
+        logic: *mut RawLogic, elapsed_ms: i64, pose: *const Pose, goal: *mut Pose,
+    ) -> bool;
 }
 
 impl From<RobotPose> for Pose {
@@ -185,10 +175,10 @@ pub fn find_objects(rotation: &[ScanPoint]) -> Vec<Point> {
     objects
 }
 
-// The emergency stop, for a PAMI that drives without the logic
-pub fn is_blocked(pose: RobotPose, target: RobotPose, seen: &[Point]) -> bool {
+// The emergency stop. seen: the objects around
+pub fn must_stop(pose: RobotPose, target: RobotPose, seen: &[Point]) -> bool {
     // SAFETY: only reads the poses and the points
-    unsafe { brainIsBlocked(&pose.into(), &target.into(), seen.as_ptr(), seen.len()) }
+    unsafe { brainMustStop(&pose.into(), &target.into(), seen.as_ptr(), seen.len()) }
 }
 
 // One line of PAMI_CONFIGS
@@ -221,13 +211,6 @@ pub struct Trajectory {
     pub points: Vec<RobotPose>,
 }
 
-pub struct Decision {
-    pub goal: Option<RobotPose>,
-    // None: stop
-    pub target: Option<RobotPose>,
-    pub is_emergency_stop: bool,
-}
-
 // The logic of one PAMI, with the role PAMI_CONFIGS gives it
 pub struct Logic(NonNull<RawLogic>);
 
@@ -239,33 +222,13 @@ impl Logic {
         Self(NonNull::new(logic).expect("new never returns null"))
     }
 
-    // seen: the objects around, that it stops in front of
-    pub fn decide(
-        &mut self, elapsed_ms: i64, pose: RobotPose, trajectory: Option<&Trajectory>,
-        seen: &[Point],
-    ) -> Decision {
-        // Without a point the logic stops, whatever the goal
-        let (planned_goal, points) =
-            trajectory.map_or((pose, &[][..]), |trajectory| (trajectory.goal, &trajectory.points));
-        let points: Vec<Pose> = points.iter().map(|&point| point.into()).collect();
-        // SAFETY: the logic lives as long as self, and each pointer comes with its length
-        let raw = unsafe {
-            brainDecide(
-                self.0.as_ptr(),
-                elapsed_ms,
-                &pose.into(),
-                &planned_goal.into(),
-                points.as_ptr(),
-                points.len(),
-                seen.as_ptr(),
-                seen.len(),
-            )
-        };
-        Decision {
-            goal: raw.has_goal.then(|| raw.goal.into()),
-            target: (!raw.is_stopped).then(|| raw.target.into()),
-            is_emergency_stop: raw.is_blocked,
-        }
+    // Where the role wants to go. None: nowhere
+    pub fn goal(&mut self, elapsed_ms: i64, pose: RobotPose) -> Option<RobotPose> {
+        let mut goal = Pose::default();
+        // SAFETY: the logic lives as long as self, and one pose is written
+        let has_goal =
+            unsafe { brainRunRole(self.0.as_ptr(), elapsed_ms, &pose.into(), &mut goal) };
+        has_goal.then(|| goal.into())
     }
 }
 

@@ -159,28 +159,21 @@ impl Robot {
             if around.uses_lidar { lidar::scan(self.state.pose, around.obstacles) } else { vec![] };
     }
 
+    // Follows LogicTask::cycle, that can't be compiled here
     fn decide(&mut self, around: &Surroundings) {
-        let trajectory = self.state.trajectory.as_ref();
-        let target = match &mut self.driver {
-            Driver::Mouse(goal) => {
-                self.state.goal = Some(*goal);
-                let next = trajectory.and_then(|trajectory| trajectory.points.first()).copied();
-                let is_blocked = next.is_some_and(|target| {
-                    firmware::is_blocked(self.state.pose, target, &self.state.seen)
-                });
-                self.state.is_emergency_stop = is_blocked;
-                if is_blocked { None } else { next }
-            }
-            Driver::Logic(logic) => {
-                let elapsed_ms = (around.tick * TICK_MS) as i64;
-                let decision =
-                    logic.decide(elapsed_ms, self.state.pose, trajectory, &self.state.seen);
-                self.state.goal = decision.goal;
-                self.state.is_emergency_stop = decision.is_emergency_stop;
-                decision.target
-            }
+        let pose = self.state.pose;
+        self.state.goal = match &mut self.driver {
+            Driver::Mouse(goal) => Some(*goal),
+            Driver::Logic(logic) => logic.goal((around.tick * TICK_MS) as i64, pose),
         };
-        // Like LogicTask, only a new move is sent
+        // It waits until the path to this goal is planned
+        let trajectory = self.state.trajectory.as_ref();
+        let path = trajectory.filter(|path| Some(path.goal) == self.state.goal);
+        let next = path.and_then(|path| path.points.first()).copied();
+        let is_blocked = next.is_some_and(|next| firmware::must_stop(pose, next, &self.state.seen));
+        self.state.is_emergency_stop = is_blocked;
+        let target = if is_blocked { None } else { next };
+        // Only a new move is sent
         if target != self.state.target {
             self.set_target(target);
         }
