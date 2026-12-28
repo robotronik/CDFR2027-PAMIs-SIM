@@ -1,6 +1,6 @@
 // What a PAMI sees around it. The Brain stops in front of it
 
-use crate::firmware::{Obstacle, Point, RobotPose, ScanPoint, find_objects, lidar_to_table};
+use crate::firmware::{Obstacle, Point, RobotPose, find_objects, lidar_to_table};
 
 // The RPLIDAR C1: 5000 points per second, 10 rotations per second
 const RAYS: usize = 500;
@@ -13,7 +13,7 @@ pub fn scan(pose: RobotPose, obstacles: &[Obstacle]) -> Vec<Point> {
     let angles = (0..RAYS).map(|ray| ray as f32 * 360.0 / RAYS as f32);
     let rotation = angles.map(|degrees| {
         let distance = distance_to_first_hit(degrees, pose, obstacles);
-        ScanPoint { table: lidar_to_table(degrees, distance, pose), distance }
+        lidar_to_table(degrees, distance, pose)
     });
     find_objects(&rotation.collect::<Vec<_>>())
 }
@@ -49,10 +49,10 @@ mod tests {
     fn a_robot_is_seen_near_its_closest_side() {
         let robot = Obstacle::robot(600.0, 0.0, MAIN_ROBOT_RADIUS);
         let closest = 600.0 - MAIN_ROBOT_RADIUS;
-        // Straight ahead, where a rotation starts and ends, the Brain finds it in two halves
-        for (theta, count) in [(0.0, 2), (2.0, 1)] {
+        // Also straight ahead, where a rotation starts and ends
+        for theta in [0.0, 2.0] {
             let seen = scan(RobotPose { theta, ..ORIGIN }, &[robot]);
-            assert_eq!(seen.len(), count);
+            assert_eq!(seen.len(), 1);
             assert!(seen.iter().all(|at| at.x > closest && at.x < closest + 60.0));
         }
     }

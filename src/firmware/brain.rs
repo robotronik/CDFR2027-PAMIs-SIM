@@ -25,14 +25,6 @@ pub struct Point {
     pub y: f32,
 }
 
-// One measure of the lidar. distance: from the lidar
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct ScanPoint {
-    pub table: Point,
-    pub distance: f32,
-}
-
 // The C++ Box: aligned with the table, in mm, rounded by its radius. Its methods are in game/table.rs
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -77,7 +69,7 @@ unsafe extern "C" {
     ) -> usize;
     fn brainLidarToTable(degrees: f32, distance: f32, pose: *const Pose) -> Point;
     fn brainFindObjects(
-        rotation: *const ScanPoint, count: usize, objects: *mut Point, max_objects: usize,
+        rotation: *const Point, count: usize, objects: *mut Point, max_objects: usize,
     ) -> usize;
     fn brainMustStop(
         pose: *const Pose, target: *const Pose, seen: *const Point, seen_count: usize,
@@ -165,7 +157,7 @@ pub fn lidar_to_table(degrees: f32, distance: f32, pose: RobotPose) -> Point {
     unsafe { brainLidarToTable(degrees, distance, &pose.into()) }
 }
 
-pub fn find_objects(rotation: &[ScanPoint]) -> Vec<Point> {
+pub fn find_objects(rotation: &[Point]) -> Vec<Point> {
     let mut objects = vec![Point::default(); MAX_OBJECTS];
     // SAFETY: reads the whole rotation and writes at most MAX_OBJECTS points
     let count = unsafe {
