@@ -15,17 +15,19 @@ The Brain and Control repos are cloned next to this one, or given by `BRAIN_DIR`
 
 ## Architecture
 
-Four layers. Each one only uses those under it:
+Four layers, and `mast` beside `ui`. Each one only uses those under it:
 
 - `ui`: the window. It draws a `Snapshot` and sends `Command`s, and never changes the world otherwise.
   - `app.rs`: layout and command dispatch. `playback.rs`: the time. `toolbar.rs`: the floating bars.
   - `tabs/`: one file per tab. `table/`: `camera` (screen to mm), `mouse` (in mm only), `painter`, `background`.
+- `mast`: plays the vision mast for real PAMIs over UDP, from the last table the window showed it. A thread answers;
+  `table.rs`: the simulated table as messages, `message.rs`: from a report to its answer.
 - `simulation`: no window code. `world.rs` has the time, the obstacles and the `Robot`s, and records a snapshot every
   10 ms in `history.rs`. `mode.rs`: free drive or match. `robot.rs`: Brain, control law and `body.rs` of one PAMI.
   `lidar.rs`: what it sees. `referee.rs`: applies the rules during a match. `drive.rs`: how well a move went.
 - `game`: the 2027 rules: `table.rs` (zones, sizes), `score.rs`.
 - `firmware`: the boards' code. `build.rs` compiles the Brain's `path.cpp`, `scan.cpp` and `components/logic` (all
-  but `LogicTask.cpp`) with `brain.cpp`, and includes the Control's `control_law.rs` and `robot_state.rs`.
+  but `LogicTask.cpp`) with `brain.cpp`, mirrors the mast messages (`protocol.rs`), and includes the Control's `control_law.rs` and `robot_state.rs`.
   `Robot::decide` follows `LogicTask::cycle`: keep them in step.
 
 ## Rules

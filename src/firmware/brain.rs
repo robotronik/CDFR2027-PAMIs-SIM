@@ -12,7 +12,7 @@ const MAX_OBJECTS: usize = 64;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-struct Pose {
+pub struct Pose {
     x: f32,
     y: f32,
     theta: f32,

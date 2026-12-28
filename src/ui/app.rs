@@ -5,9 +5,12 @@ use super::tabs::Tab;
 use super::toolbar::{self, floating_bar};
 use super::widgets::BAR_HEIGHT;
 use super::{tabs, theme};
+use crate::mast::Mast;
 use crate::simulation::{Command, World};
 use eframe::egui::{self, Align2, CentralPanel, Context, Frame, Key, Panel, ScrollArea, Ui, vec2};
 use egui_material3::ColorRole;
+use std::io;
+use std::time::Duration;
 
 const PANEL_WIDTH: f32 = 350.0;
 const MIN_PANEL_WIDTH: f32 = 300.0;
@@ -16,6 +19,8 @@ const SIDE_MARGIN: f32 = 16.0;
 const BAR_GAP: f32 = 8.0;
 // Kept free above and under the table for the bars
 const BARS_MARGIN: f32 = BAR_HEIGHT + 2.0 * SIDE_MARGIN;
+// So the real PAMIs move on the table, and the mast knows it, when nothing else does
+const MAST_REPAINT: Duration = Duration::from_millis(50);
 
 pub fn run() -> eframe::Result {
     let options = eframe::NativeOptions {
@@ -41,6 +46,8 @@ struct App {
     // None: the panel is hidden
     open_tab: Option<Tab>,
     is_dark: bool,
+    // None: the switch is off
+    mast: Option<io::Result<Mast>>,
 }
 
 impl App {
@@ -53,6 +60,7 @@ impl App {
             table: TableView::default(),
             open_tab: Some(Tab::Table),
             is_dark,
+            mast: None,
         }
     }
 
@@ -90,6 +98,14 @@ impl App {
         for command in commands {
             self.execute(command);
         }
+        self.tell_the_mast(&ctx);
+    }
+
+    fn tell_the_mast(&self, ctx: &Context) {
+        if let Some(Ok(mast)) = &self.mast {
+            mast.show(&self.world, self.playback.is_playing());
+            ctx.request_repaint_after(MAST_REPAINT);
+        }
     }
 
     fn let_time_pass(&mut self, ctx: &Context) {
@@ -119,7 +135,7 @@ impl App {
                     tabs::table(ui, &scene, commands);
                     tabs::display(ui, &mut self.table.layers, &mut self.is_dark);
                 }
-                Tab::Match => tabs::match_tab(ui, &scene, commands),
+                Tab::Match => tabs::match_tab(ui, &scene, &mut self.mast, commands),
                 Tab::Pathfinding => tabs::pathfinding(ui, &scene, commands),
                 Tab::Control => tabs::control(ui, &scene, commands),
             });
@@ -152,7 +168,11 @@ impl App {
         });
 
         let free = whole.shrink2(vec2(SIDE_MARGIN, BARS_MARGIN));
-        commands.extend(self.table.show(ui, free, &scene));
+        let real_pamis = match &self.mast {
+            Some(Ok(mast)) => mast.real_pamis(),
+            _ => vec![],
+        };
+        commands.extend(self.table.show(ui, free, &scene, &real_pamis));
     }
 }
 

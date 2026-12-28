@@ -12,7 +12,7 @@ fn show_every_tab(ui: &mut Ui, scene: &Scene) {
     let commands = &mut vec![];
     table(ui, scene, commands);
     display(ui, &mut Layers::default(), &mut true);
-    match_tab(ui, scene, commands);
+    match_tab(ui, scene, &mut None, commands);
     pathfinding(ui, scene, commands);
     control(ui, scene, commands);
     assert!(commands.is_empty(), "a tab changes something by itself");

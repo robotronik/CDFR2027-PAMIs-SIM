@@ -174,6 +174,19 @@ impl TablePainter {
         }
     }
 
+    // Only an outline: it isn't part of the simulated world
+    pub fn real_pami(&self, id: u8, pose: RobotPose) {
+        let center = position(pose);
+        let at = self.view.to_screen(center);
+        let nose = center + Vec2::angled(pose.theta) * TABLE.robot_radius;
+        for (width, color) in [(CASING_WIDTH, Color32::WHITE), (LINE_WIDTH, theme::GOOD)] {
+            let stroke = Stroke::new(width, color);
+            self.circle_stroke(at, self.robot_radius(), stroke);
+            self.line_segment([at, self.view.to_screen(nose)], stroke);
+        }
+        self.label(at, &id.to_string(), self.robot_radius(), DARK);
+    }
+
     // Where it knows there is something
     pub fn seen(&self, robot: &RobotState) {
         for square in &robot.seen {

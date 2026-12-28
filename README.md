@@ -19,12 +19,12 @@ It shows what the PAMIs do on the 2027 table, without the robots, with the real 
 You need stable Rust and a C++20 compiler. No ESP toolchain, no board. Clone the three repos side by side:
 
 ```sh
-git clone -b feat/sim https://github.com/robotronik/CDFR2027-PAMIs-CODE-Brain
+git clone -b feat/mastLink https://github.com/robotronik/CDFR2027-PAMIs-CODE-Brain
 git clone https://github.com/robotronik/CDFR2027-PAMIs-CODE-Control
 git clone https://github.com/robotronik/CDFR2027-PAMIs-SIM
 ```
 
-The Brain has to be on `feat/sim` until that branch is merged.
+The Brain has to be on `feat/mastLink` until that branch is merged.
 
 If the firmware repos are elsewhere, set `BRAIN_DIR` and `CONTROL_DIR` to their paths.
 
@@ -78,6 +78,25 @@ the real one would**.
 
 No noise, no missed points, and the lidar is at the centre of the PAMI (its mount offsets aren't measured yet).
 
+## A real PAMI on the simulated table
+
+The simulator can play the vision mast: the robot drives on your floor, and gets the simulated table.
+
+1. In the Brain's menuconfig, set `MAST_HOST` to the address of this computer, and flash it.
+2. Open UDP port 2027 in the firewall. Both have to be on the same Wi-Fi.
+3. In the Match tab, turn on **Play the mast**. The PAMIs heard are listed there, and drawn as a green outline once
+   they have started.
+
+While a match plays, a PAMI that hasn't started gets the start signal. It also gets the stones, the main robot, and the
+other PAMIs, simulated and real (a real one replaces the simulated one with the same number).
+
+Limits:
+
+- The team is always blue.
+- After the start, the robot runs on its own clock: pausing or skipping to 85 s doesn't move it.
+- The opposing PAMIs aren't sent: they have no tag, the real mast can't see them.
+- A real PAMI isn't part of the simulated world: nothing hits it, and it isn't in the timeline.
+
 ## The window
 
 Click a tab on the left to open it, and again to hide it. Over the table: the PAMI, its target and its state. In a
@@ -86,7 +105,7 @@ match, click a PAMI to follow it.
 | Tab | Content |
 |-----|---------|
 | Table | start and target (a change starts the drive again from 0 s), lidar, reset or remove the obstacles, what is drawn, light or dark |
-| Match | mode, time, score, players |
+| Match | mode, mast, time, score, players |
 | Pathfinding | on or off, how the current move goes, speed, path points |
 | Control loop | gains, errors and wheel commands |
 

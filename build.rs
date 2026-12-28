@@ -25,11 +25,13 @@ fn compile_brain(components: &Path) {
         "pami/include",
         "logic/include",
         "lidar/include",
+        "mastLink/include",
     ]
     .map(|directory| components.join(directory));
     let scan = components.join("lidar/src/scan.cpp");
     let logic = components.join("logic/src");
     println!("cargo::rerun-if-changed=src/firmware/brain.cpp");
+    println!("cargo::rerun-if-changed=src/firmware/protocol.cpp");
     println!("cargo::rerun-if-changed={}", logic.display());
     println!("cargo::rerun-if-changed={}", scan.display());
     for include in &includes {
@@ -40,6 +42,7 @@ fn compile_brain(components: &Path) {
         .std("c++20")
         .includes(&includes)
         .file("src/firmware/brain.cpp")
+        .file("src/firmware/protocol.cpp")
         .file(scan)
         .files(logic_sources(&logic))
         // The empty phases of the roles don't use their parameter

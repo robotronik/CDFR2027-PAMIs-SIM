@@ -6,6 +6,7 @@ mod mouse;
 mod painter;
 
 use super::scene::Scene;
+use crate::mast::RealPami;
 use crate::simulation::Command;
 use background::Background;
 use camera::{Camera, View};
@@ -44,7 +45,9 @@ pub struct TableView {
 
 impl TableView {
     // free: where nothing floats over the table at zoom 1
-    pub fn show(&mut self, ui: &mut Ui, free: Rect, scene: &Scene) -> Option<Command> {
+    pub fn show(
+        &mut self, ui: &mut Ui, free: Rect, scene: &Scene, real_pamis: &[RealPami],
+    ) -> Option<Command> {
         let whole = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(whole, Sense::click_and_drag());
         self.camera.follow_mouse(ui, &response, free);
@@ -55,6 +58,9 @@ impl TableView {
 
         let painter = TablePainter::new(ui.painter().with_clip_rect(whole), view);
         self.draw(&painter, scene);
+        for pami in real_pamis.iter().filter(|pami| pami.has_started) {
+            painter.real_pami(pami.id, pami.pose);
+        }
         if let Some(pointer) = &pointer {
             self.draw_pointer(ui, &painter, pointer, scene);
         }

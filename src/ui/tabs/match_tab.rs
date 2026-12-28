@@ -1,5 +1,6 @@
-use crate::firmware::{PLAYER_COUNT, phase_name, player};
+use crate::firmware::{PLAYER_COUNT, PROTOCOL, phase_name, player};
 use crate::game::{ATTACK_START_S, MATCH_S, POINTS_PER_MOAT, Penalty, Score};
+use crate::mast::Mast;
 use crate::simulation::{Command, Mode, Players, RobotState};
 use crate::ui::scene::{Scene, Status};
 use crate::ui::theme;
@@ -7,11 +8,16 @@ use crate::ui::widgets::{card, row};
 use eframe::egui::{RichText, Ui};
 use egui_material3::tokens::TypeRole;
 use egui_material3::{MaterialButton, MaterialSwitch};
+use std::io;
+use std::net::Ipv4Addr;
 
 const EVERYONE: Players = [true; PLAYER_COUNT];
 
-pub fn match_tab(ui: &mut Ui, scene: &Scene, commands: &mut Vec<Command>) {
+pub fn match_tab(
+    ui: &mut Ui, scene: &Scene, mast: &mut Option<io::Result<Mast>>, commands: &mut Vec<Command>,
+) {
     card(ui, "Mode", |ui| commands.extend(match_switch(ui, scene)));
+    card(ui, "Mast", |ui| mast_switch(ui, mast));
     if let (Mode::Match(players), Some(score)) = (scene.world.mode(), &scene.shown.score) {
         card(ui, "Match", |ui| commands.extend(clock(ui, scene)));
         card(ui, "Score", |ui| show_score(ui, score, scene.shown.time_s));
@@ -33,6 +39,35 @@ fn match_switch(ui: &mut Ui, scene: &Scene) -> Option<Command> {
     } else {
         Command::DriveFreely
     })
+}
+
+fn mast_switch(ui: &mut Ui, mast: &mut Option<io::Result<Mast>>) {
+    let mut is_on = mast.is_some();
+    if ui.add(MaterialSwitch::new(&mut is_on).text("Play the mast")).changed() {
+        *mast = is_on.then(|| Mast::open((Ipv4Addr::UNSPECIFIED, PROTOCOL.port)));
+    }
+    match mast {
+        None => {
+            ui.weak(format!("Answers real PAMIs on UDP port {}", PROTOCOL.port));
+        }
+        Some(Err(error)) => {
+            let error = format!("Can't open UDP port {}: {error}", PROTOCOL.port);
+            ui.colored_label(theme::BAD, error);
+        }
+        Some(Ok(mast)) => show_real_pamis(ui, mast),
+    }
+}
+
+fn show_real_pamis(ui: &mut Ui, mast: &Mast) {
+    ui.weak(format!("Listening on UDP port {}", mast.port()));
+    let pamis = mast.real_pamis();
+    if pamis.is_empty() {
+        ui.weak("No real PAMI heard");
+    }
+    for pami in pamis {
+        let state = if pami.has_started { "started" } else { "not started" };
+        row(ui, &format!("real PAMI {}", pami.id), state, None);
+    }
 }
 
 fn clock(ui: &mut Ui, scene: &Scene) -> Option<Command> {

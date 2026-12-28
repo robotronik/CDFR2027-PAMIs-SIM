@@ -1,5 +1,6 @@
 mod firmware;
 mod game;
+mod mast;
 mod simulation;
 mod ui;
 
