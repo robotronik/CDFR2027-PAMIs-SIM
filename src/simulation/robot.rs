@@ -196,14 +196,14 @@ impl Robot {
         }
     }
 
-    // What the lidar task still takes from the mast: nothing older than the Brain's MAX_AGE
+    // What the logic still takes from the mast: nothing older than the Brain's MAX_AGE
     fn fresh_message(&self, tick: usize) -> Option<TableMessage> {
         let is_fresh = |heard: usize| ((tick - heard) * TICK_MS) as u64 <= PROTOCOL.max_age_ms;
         self.heard.filter(|&(_, heard)| is_fresh(heard)).map(|(message, _)| message)
     }
 
-    // What the pathfinding takes: once the mast is silent, only the last stones it gave
-    fn planning_message(&self, tick: usize) -> Option<TableMessage> {
+    // What the lidar task and the pathfinding take: once the mast is silent, only the last stones it gave
+    fn remembered_message(&self, tick: usize) -> Option<TableMessage> {
         let stones_only = |(message, _): (TableMessage, usize)| TableMessage {
             ally_main_robot_count: 0,
             ally_pami_count: 0,
@@ -218,7 +218,11 @@ impl Robot {
             let pose = self.state.pose;
             let rotation = lidar::scan(pose, around.obstacles, &mut self.noise);
             let lidar = firmware::lidar_to_table(0.0, 0.0, pose);
-            firmware::publish_objects(&rotation, lidar, self.fresh_message(around.tick).as_ref())
+            firmware::publish_objects(
+                &rotation,
+                lidar,
+                self.remembered_message(around.tick).as_ref(),
+            )
         } else {
             Objects::default()
         };
@@ -267,7 +271,7 @@ impl Robot {
     }
 
     fn plan(&mut self, around: &Surroundings) {
-        let message = self.planning_message(around.tick);
+        let message = self.remembered_message(around.tick);
         let known = Knowledge {
             message: message.as_ref(),
             opponents: &self.state.opponents,

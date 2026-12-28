@@ -269,12 +269,12 @@ fn the_attackers_take_the_3_moats_around_a_main_robot() {
     assert_eq!(world.history().now().score.unwrap().total(), 15);
 }
 
-// The lidar takes the stones for opponents, and their discs close the paths
+// They remember the stones, and the lidar finds all the robots
 #[test]
-fn if_the_mast_is_lost_they_hit_nothing_even_if_they_do_not_arrive() {
+fn if_the_mast_is_lost_the_attackers_still_take_the_3_moats() {
     let world = attack(false, Obstacle::robot(0.0, 0.0, MAIN_ROBOT_RADIUS));
-    println!("{:?} moats", world.history().now().score.map(|score| score.moats));
     assert_nobody_hit_anything(&world);
+    assert_eq!(world.history().now().score.unwrap().total(), 15);
 }
 
 #[test]

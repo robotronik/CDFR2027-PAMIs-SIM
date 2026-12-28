@@ -128,7 +128,7 @@ extern "C" ObjectCounts brainPublishObjects(const Point* rotation, size_t count,
     std::vector<Point> points(rotation, rotation + count);
 
     std::vector<Stone> stones;
-    table.stones.get(&stones, MAX_AGE);
+    table.stones.get(&stones);
     dropStones(points, stones);
     size_t obstacleCount = writeSquares(findObjects(points, *lidar), obstacles, maxObjects);
 
