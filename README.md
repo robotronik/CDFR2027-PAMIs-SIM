@@ -19,12 +19,12 @@ It shows what the PAMIs do on the 2027 table, without the robots, with the real 
 You need stable Rust and a C++20 compiler. No ESP toolchain, no board. Clone the three repos side by side:
 
 ```sh
-git clone -b feat/fusion https://github.com/robotronik/CDFR2027-PAMIs-CODE-Brain
+git clone -b dev https://github.com/robotronik/CDFR2027-PAMIs-CODE-Brain
 git clone https://github.com/robotronik/CDFR2027-PAMIs-CODE-Control
 git clone https://github.com/robotronik/CDFR2027-PAMIs-SIM
 ```
 
-The Brain has to be on `feat/fusion` until that branch is merged.
+The Brain has to be on `dev` until that branch is merged.
 
 If the firmware repos are elsewhere, set `BRAIN_DIR` and `CONTROL_DIR` to their paths.
 
