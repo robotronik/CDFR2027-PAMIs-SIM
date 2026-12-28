@@ -11,14 +11,16 @@ const HIT_MM: f32 = 2.0;
 // On each distance: standard deviation, and the most it can be off
 const NOISE_MM: f32 = 10.0;
 const MAX_NOISE_MM: f32 = 30.0;
+// MIN_DISTANCE_MM of the Brain's lidarTask.cpp: it drops the points closer than that
+const MIN_DISTANCE_MM: f32 = 60.0;
 
 // One rotation, in the table frame. The stones are seen too: a pile is 330 mm high
 pub fn scan(pose: RobotPose, obstacles: &[Obstacle], noise: &mut Noise) -> Vec<Point> {
     let angles = (0..RAYS).map(|ray| ray as f32 * 360.0 / RAYS as f32);
-    let rotation = angles.map(|degrees| {
+    let rotation = angles.filter_map(|degrees| {
         let error = noise.gaussian(NOISE_MM).clamp(-MAX_NOISE_MM, MAX_NOISE_MM);
         let distance = distance_to_first_hit(degrees, pose, obstacles) + error;
-        lidar_to_table(degrees, distance, pose)
+        (distance > MIN_DISTANCE_MM).then(|| lidar_to_table(degrees, distance, pose))
     });
     rotation.collect()
 }
