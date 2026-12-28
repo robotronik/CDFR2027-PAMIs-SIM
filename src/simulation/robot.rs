@@ -5,7 +5,6 @@ use super::lidar;
 use super::world::TICK_MS;
 use crate::firmware::{
     self, CONTROL_PERIOD, ControlLoop, ControlParams, Logic, Obstacle, Point, RobotPose, RobotVel,
-    Trajectory,
 };
 
 // Periods of the Brain's tasks, and one rotation of the lidar
@@ -41,8 +40,8 @@ pub struct RobotState {
     pub velocity: RobotVel,
     // None: its logic wants to stay there
     pub goal: Option<RobotPose>,
-    // None until the first one is planned
-    pub trajectory: Option<Trajectory>,
+    // None until the first one is planned, empty when there is no path. Its last point is the goal
+    pub path: Option<Vec<RobotPose>>,
     // What the control law drives to. None: stopped
     pub target: Option<RobotPose>,
     pub commands: [i16; 3],
@@ -63,7 +62,7 @@ impl RobotState {
             pose,
             velocity: RobotVel::default(),
             goal: None,
-            trajectory: None,
+            path: None,
             target: None,
             commands: [0; 3],
             seen: vec![],
@@ -96,7 +95,7 @@ pub struct Robot {
     driver: Driver,
     control: ControlLoop,
     body: Body,
-    path_on_its_way: Option<Trajectory>,
+    path_on_its_way: Option<Vec<RobotPose>>,
     held_pose: RobotPose,
 }
 
@@ -140,7 +139,7 @@ impl Robot {
         // Before the logic, that needs them
         let is_path_arriving = around.tick % PLAN_TICKS == PLAN_LATENCY_TICKS;
         if is_path_arriving && self.path_on_its_way.is_some() {
-            self.state.trajectory = self.path_on_its_way.take();
+            self.state.path = self.path_on_its_way.take();
         }
         if around.tick.is_multiple_of(LIDAR_TICKS) {
             self.look(around);
@@ -167,9 +166,9 @@ impl Robot {
             Driver::Logic(logic) => logic.goal((around.tick * TICK_MS) as i64, pose),
         };
         // It waits until the path to this goal is planned
-        let trajectory = self.state.trajectory.as_ref();
-        let path = trajectory.filter(|path| Some(path.goal) == self.state.goal);
-        let next = path.and_then(|path| path.points.first()).copied();
+        let path = self.state.path.as_ref();
+        let path = path.filter(|path| path.last() == self.state.goal.as_ref());
+        let next = path.and_then(|path| path.first()).copied();
         let is_blocked = next.is_some_and(|next| firmware::must_stop(pose, next, &self.state.seen));
         self.state.is_emergency_stop = is_blocked;
         let target = if is_blocked { None } else { next };
@@ -181,12 +180,11 @@ impl Robot {
 
     fn plan(&mut self, around: &Surroundings) {
         self.path_on_its_way = self.state.goal.map(|goal| {
-            let points = if around.uses_pathfinding {
+            if around.uses_pathfinding {
                 firmware::plan_path(around.grid, self.state.pose, goal)
             } else {
                 vec![goal]
-            };
-            Trajectory { goal, points }
+            }
         });
     }
 

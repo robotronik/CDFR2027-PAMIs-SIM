@@ -46,7 +46,7 @@ extern "C" size_t brainPlanPath(const uint8_t* costs, const Pose* pose, const Po
                                 size_t maxPoints) {
     std::vector<Pose> path;
     if (costs == nullptr) {
-        path = planPath(*pose, *goal).points;
+        path = planPath(*pose, *goal);
     } else {
         static Grid grid;
         std::memcpy(&grid, costs, sizeof(grid));

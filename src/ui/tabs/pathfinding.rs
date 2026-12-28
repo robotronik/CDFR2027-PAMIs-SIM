@@ -1,4 +1,4 @@
-use crate::firmware::Trajectory;
+use crate::firmware::RobotPose;
 use crate::game::{ATTACK_START_S, MATCH_S};
 use crate::simulation::{Command, Drive};
 use crate::ui::plot::{Series, plot};
@@ -24,7 +24,7 @@ pub fn pathfinding(ui: &mut Ui, scene: &Scene, commands: &mut Vec<Command>) {
     let to_next_point =
         Series::new("distance", scene, |r| r.target.map_or(0.0, |target| r.distance_to(target)));
     plot(ui, "Distance to the next point (mm)", scene, None, vec![to_next_point]);
-    card(ui, "Path", |ui| path(ui, scene.robot().trajectory.as_ref()));
+    card(ui, "Path", |ui| path(ui, scene.robot().path.as_deref()));
 }
 
 fn pathfinding_switch(ui: &mut Ui, scene: &Scene) -> Option<Command> {
@@ -74,8 +74,8 @@ fn clearance_color(mm: f32) -> Color32 {
     }
 }
 
-fn path(ui: &mut Ui, trajectory: Option<&Trajectory>) {
-    let points = trajectory.map_or(&[][..], |trajectory| &trajectory.points);
+fn path(ui: &mut Ui, points: Option<&[RobotPose]>) {
+    let points = points.unwrap_or_default();
     if points.is_empty() {
         ui.weak("No path");
         return;

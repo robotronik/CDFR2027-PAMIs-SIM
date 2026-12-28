@@ -204,13 +204,6 @@ fn constant_text(text: *const c_char) -> &'static str {
     unsafe { CStr::from_ptr(text) }.to_str().expect("the Brain's names are in ASCII")
 }
 
-#[derive(Clone)]
-pub struct Trajectory {
-    pub goal: RobotPose,
-    // Empty when there is no path
-    pub points: Vec<RobotPose>,
-}
-
 // The logic of one PAMI, with the role PAMI_CONFIGS gives it
 pub struct Logic(NonNull<RawLogic>);
 

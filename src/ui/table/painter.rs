@@ -122,10 +122,10 @@ impl TablePainter {
     }
 
     pub fn path(&self, robot: &RobotState) {
-        let Some(trajectory) = &robot.trajectory else {
+        let Some(path) = &robot.path else {
             return;
         };
-        let poses = [&robot.pose].into_iter().chain(&trajectory.points);
+        let poses = [&robot.pose].into_iter().chain(path);
         let points: Vec<_> = poses.map(|&pose| self.view.to_screen(position(pose))).collect();
         self.cased_line(points.clone(), theme::PLAN);
         for (index, &point) in points.iter().enumerate().skip(1) {

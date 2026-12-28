@@ -28,7 +28,7 @@ pub struct Status {
 
 impl Status {
     pub fn of(robot: &RobotState) -> Self {
-        let has_no_path = robot.trajectory.as_ref().is_some_and(|path| path.points.is_empty());
+        let has_no_path = robot.path.as_ref().is_some_and(|path| path.is_empty());
         let (icon, text, color) = if !robot.is_in_play() {
             ("block", "removed", theme::BAD)
         } else if robot.clearance_mm < 0.0 {
