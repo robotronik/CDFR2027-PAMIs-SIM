@@ -3,7 +3,7 @@
 mod brain;
 mod control;
 
-pub use brain::{Logic, Obstacle, PLAYER_COUNT, Point, TABLE};
+pub use brain::{Logic, Obstacle, PLAYER_COUNT, Point, Square, TABLE};
 pub use brain::{
     find_objects, lidar_to_table, make_grid, must_stop, phase_name, plan_path, player,
 };

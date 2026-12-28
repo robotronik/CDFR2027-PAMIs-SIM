@@ -4,7 +4,7 @@ use super::body::Body;
 use super::lidar;
 use super::world::TICK_MS;
 use crate::firmware::{
-    self, CONTROL_PERIOD, ControlLoop, ControlParams, Logic, Obstacle, Point, RobotPose, RobotVel,
+    self, CONTROL_PERIOD, ControlLoop, ControlParams, Logic, Obstacle, RobotPose, RobotVel, Square,
 };
 
 // Periods of the Brain's tasks, and one rotation of the lidar
@@ -46,7 +46,7 @@ pub struct RobotState {
     pub target: Option<RobotPose>,
     pub commands: [i16; 3],
     // What its lidar finds, nothing without it
-    pub seen: Vec<Point>,
+    pub seen: Vec<Square>,
     // From its edge to the closest obstacle or robot: negative when they touch, infinite without one
     pub clearance_mm: f32,
     pub is_emergency_stop: bool,

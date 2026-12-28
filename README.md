@@ -69,8 +69,8 @@ Not simulated: attacking an opposing PAMI, the balls, and everything the main ro
 
 A switch in the Table tab, for both modes. Off at first.
 
-- **On**: 500 rays, 10 times per second, given to the Brain's real `scan.cpp`. The PAMI stops 300 mm from what is found
-  ahead, with the Brain's real emergency stop. The yellow dots are what the PAMI you follow sees.
+- **On**: 500 rays, 10 times per second, given to the Brain's real `scan.cpp`. The PAMI stops 300 mm from the side of what
+  is found ahead, with the Brain's real emergency stop. The yellow squares are what the PAMI you follow sees.
 - **Off**: it sees nothing, so nothing stops it.
 
 The Brain can't tell the stones from an opponent yet: with the lidar on, **a PAMI also stops in front of the stones, as

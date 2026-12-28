@@ -176,9 +176,11 @@ impl TablePainter {
 
     // Where it knows there is something
     pub fn seen(&self, robot: &RobotState) {
-        for at in &robot.seen {
-            let at = self.view.to_screen(pos2(at.x, at.y));
-            self.circle(at, DOT_RADIUS, theme::WARNING, Stroke::new(THIN_WIDTH, Color32::WHITE));
+        for square in &robot.seen {
+            let half = square.length / 2.0;
+            let rect = self.view.rect(pos2(square.center.x, square.center.y), half, half);
+            let outline = Stroke::new(OUTLINE_WIDTH, theme::WARNING);
+            self.rect_stroke(rect, 0.0, outline, StrokeKind::Middle);
         }
     }
 

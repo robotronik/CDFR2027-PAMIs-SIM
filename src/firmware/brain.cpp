@@ -62,15 +62,16 @@ extern "C" Point brainLidarToTable(float degrees, float distance, const Pose* po
 }
 
 // Writes up to maxObjects and returns how many
-extern "C" size_t brainFindObjects(const Point* rotation, size_t count, Point* objects, size_t maxObjects) {
-    std::vector<Point> found = findObjects({rotation, rotation + count});
+extern "C" size_t brainFindObjects(const Point* rotation, size_t count, const Point* lidar, Square* objects,
+                                   size_t maxObjects) {
+    std::vector<Square> found = findObjects({rotation, rotation + count}, *lidar);
     size_t foundCount = std::min(found.size(), maxObjects);
     std::copy_n(found.begin(), foundCount, objects);
     return foundCount;
 }
 
 // seen: the objects around
-extern "C" bool brainMustStop(const Pose* pose, const Pose* target, const Point* seen, size_t seenCount) {
+extern "C" bool brainMustStop(const Pose* pose, const Pose* target, const Square* seen, size_t seenCount) {
     return mustStop(*pose, *target, {seen, seen + seenCount}, STOP_DISTANCE_MM);
 }
 

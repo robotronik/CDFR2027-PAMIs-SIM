@@ -25,6 +25,13 @@ pub struct Point {
     pub y: f32,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Square {
+    pub center: Point,
+    pub length: f32,
+}
+
 // The C++ Box: aligned with the table, in mm, rounded by its radius. Its methods are in game/table.rs
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,10 +76,11 @@ unsafe extern "C" {
     ) -> usize;
     fn brainLidarToTable(degrees: f32, distance: f32, pose: *const Pose) -> Point;
     fn brainFindObjects(
-        rotation: *const Point, count: usize, objects: *mut Point, max_objects: usize,
+        rotation: *const Point, count: usize, lidar: *const Point, objects: *mut Square,
+        max_objects: usize,
     ) -> usize;
     fn brainMustStop(
-        pose: *const Pose, target: *const Pose, seen: *const Point, seen_count: usize,
+        pose: *const Pose, target: *const Pose, seen: *const Square, seen_count: usize,
     ) -> bool;
     fn brainPlayer(index: usize) -> RawPlayer;
     safe fn brainPhaseName(elapsed_ms: i64) -> *const c_char;
@@ -157,19 +165,20 @@ pub fn lidar_to_table(degrees: f32, distance: f32, pose: RobotPose) -> Point {
     unsafe { brainLidarToTable(degrees, distance, &pose.into()) }
 }
 
-pub fn find_objects(rotation: &[Point]) -> Vec<Point> {
-    let mut objects = vec![Point::default(); MAX_OBJECTS];
-    // SAFETY: reads the whole rotation and writes at most MAX_OBJECTS points
+pub fn find_objects(rotation: &[Point], lidar: Point) -> Vec<Square> {
+    let mut objects = vec![Square::default(); MAX_OBJECTS];
+    // SAFETY: reads the whole rotation and writes at most MAX_OBJECTS squares
     let count = unsafe {
-        brainFindObjects(rotation.as_ptr(), rotation.len(), objects.as_mut_ptr(), MAX_OBJECTS)
+        let points = objects.as_mut_ptr();
+        brainFindObjects(rotation.as_ptr(), rotation.len(), &lidar, points, MAX_OBJECTS)
     };
     objects.truncate(count);
     objects
 }
 
 // The emergency stop. seen: the objects around
-pub fn must_stop(pose: RobotPose, target: RobotPose, seen: &[Point]) -> bool {
-    // SAFETY: only reads the poses and the points
+pub fn must_stop(pose: RobotPose, target: RobotPose, seen: &[Square]) -> bool {
+    // SAFETY: only reads the poses and the squares
     unsafe { brainMustStop(&pose.into(), &target.into(), seen.as_ptr(), seen.len()) }
 }
 
