@@ -32,7 +32,7 @@ Four layers, and `mast` beside `ui`. Each one only uses those under it:
   includes the Control's `control_law.rs` and `robot_state.rs`. `knowledge.rs`: from the lidar and the mast to the
   obstacles and the path.
   `Robot::decide` follows `LogicTask::cycle`, `brainPublishObjects` follows `publishObjects` (`lidarTask.cpp`) and
-  `knownObjects` follows `pathfinding.cpp`, `brainEmergencyStop` follows
+  `knownObjects` follows `pathfinding.cpp`, `brainRunRole` follows `LogicTask::readState`, `brainEmergencyStop` follows
   `LogicTask::applyEmergencyStop`: keep them in step.
 
 ## Rules

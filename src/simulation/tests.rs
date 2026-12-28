@@ -1,8 +1,7 @@
 use super::*;
 use crate::firmware::{Obstacle, RobotPose, TABLE};
 use crate::game::{
-    ATTACK_START_S, BLUE_STABLES, MAIN_ROBOT_RADIUS, MATCH_S, PAMI_RADIUS, START_SLOTS,
-    YELLOW_MOATS,
+    ATTACK_START_S, BLUE_STABLES, MAIN_ROBOT_RADIUS, MATCH_S, PAMI_RADIUS, YELLOW_MOATS,
 };
 
 const ALL: Players = [true; 4];
@@ -130,13 +129,14 @@ fn a_pami_in_a_moat_scores_and_one_out_too_early_is_removed() {
     world.execute(Command::Restart);
     world.execute(Command::SkipToAttack);
     place(&mut world, moat);
-    world.advance(ticks(MATCH_S));
+    world.advance(1);
     assert!(world.history().now().robots.iter().all(RobotState::is_in_play));
     assert_eq!(points(&world), 5);
 
-    // The final score can't be changed
+    world.advance(ticks(MATCH_S));
+    let final_score = points(&world);
     place(&mut world, BLUE_STABLES[0].center());
-    assert_eq!(points(&world), 5);
+    assert_eq!(points(&world), final_score, "the final score can't be changed");
 }
 
 #[test]
@@ -238,51 +238,67 @@ fn without_lidar_data_it_does_not_move() {
     assert!(robot.is_emergency_stop && current_drive(&world).travel_mm == 0.0);
 }
 
-// The 4 PAMIs, from their stables to the moats at 85 s, with a main robot in the middle
-fn attack(uses_mast: bool) -> World {
+// The 4 PAMIs play their roles from 85 s, with one more robot on the table. uses_mast: still there at 85 s
+fn attack(uses_mast: bool, opponent: Obstacle) -> World {
     let mut world = new_match(ALL);
-    world.execute(Command::UseMast(uses_mast));
     let mut obstacles = TABLE.quarries.to_vec();
-    obstacles.push(Obstacle::robot(0.0, 300.0, MAIN_ROBOT_RADIUS));
+    obstacles.push(opponent);
     world.execute(Command::SetObstacles(obstacles));
     world.execute(Command::SkipToAttack);
-    world.advance(ticks(1.0));
     let starts = &world.history().now().robots;
-    assert!(starts.iter().zip(START_SLOTS).all(|(robot, slot)| robot.pose == slot), "left early");
-    // The roles have no goal yet: the mouse's driver gives them one. The inner PAMI of each stable
-    // goes furthest
-    let [top, middle, bottom] = YELLOW_MOATS;
-    let fourth = RobotPose { x: 700.0, y: -300.0, theta: 0.0 };
-    let goals = [top.center(), middle.center(), bottom.center(), fourth];
-    for (robot, goal) in [1, 0, 2, 3].into_iter().zip(goals) {
-        world.send_pami(robot, goal);
-    }
+    let is_home = |robot: &RobotState| BLUE_STABLES.iter().any(|s| s.contains_all_of(robot.pose));
+    assert!(starts.iter().all(is_home), "left early");
+    world.execute(Command::UseMast(uses_mast));
     world.advance(ticks(MATCH_S));
     world
 }
 
-// Without the mast they set off but never arrive: the lidar takes the stones for opponents, and their
-// discs close the paths
+fn assert_nobody_hit_anything(world: &World) {
+    for index in 0..ALL.len() {
+        let drive = Drive::measure(world.history().move_of(world.history().now()), index);
+        let robot = &world.history().now().robots[index];
+        assert!(robot.is_in_play(), "PAMI {} removed", robot.id);
+        assert!(drive.clearance_mm > 0.0, "PAMI {} hits something", robot.id);
+    }
+}
+
 #[test]
-fn the_4_pamis_attack_without_hitting_anything_with_the_mast_or_without() {
-    for uses_mast in [true, false] {
-        let world = attack(uses_mast);
-        for index in 0..4 {
-            let drive = Drive::measure(world.history().move_of(world.history().now()), index);
-            let robot = &world.history().now().robots[index];
-            let label = format!("mast {uses_mast}, PAMI {}", robot.id);
-            println!(
-                "{label}: {:.0} mm clear, {:.0} mm travel",
-                drive.clearance_mm, drive.travel_mm
-            );
-            assert!(robot.is_in_play(), "{label} removed");
-            assert!(drive.clearance_mm > 0.0, "{label} hits something");
-            assert!(drive.travel_mm > 100.0, "{label} never sets off");
-            if uses_mast {
-                assert!(!BLUE_STABLES.iter().any(|s| s.contains_part_of(robot.pose)), "{label}");
-                assert!(drive.arrival_s.is_some(), "{label} never arrives");
-            }
-        }
+fn the_attackers_take_the_3_moats_around_a_main_robot() {
+    let world = attack(true, Obstacle::robot(0.0, 0.0, MAIN_ROBOT_RADIUS));
+    assert_nobody_hit_anything(&world);
+    assert_eq!(world.history().now().score.unwrap().total(), 15);
+}
+
+// The lidar takes the stones for opponents, and their discs close the paths
+#[test]
+fn if_the_mast_is_lost_they_hit_nothing_even_if_they_do_not_arrive() {
+    let world = attack(false, Obstacle::robot(0.0, 0.0, MAIN_ROBOT_RADIUS));
+    println!("{:?} moats", world.history().now().score.map(|score| score.moats));
+    assert_nobody_hit_anything(&world);
+}
+
+#[test]
+fn an_opposing_pami_on_its_spot_sends_an_attacker_to_another_one() {
+    // Wider, the Brain finds no way to either end of the moat
+    const RADIUS: f32 = 75.0;
+    let moat = YELLOW_MOATS[1].center();
+    let world = attack(true, Obstacle::robot(moat.x, moat.y, RADIUS));
+    assert_nobody_hit_anything(&world);
+    assert_eq!(world.history().now().score.unwrap().total(), 15);
+}
+
+#[test]
+fn the_defender_faces_an_opposing_pami_in_our_moats_without_touching_it() {
+    // What the arm may have to reach
+    const MAX_GAP_MM: f32 = 90.0;
+    for (x, y) in [(0.0, 450.0), (571.0, 679.0), (-571.0, 679.0)] {
+        let world = attack(true, Obstacle::robot(x, y, PAMI_RADIUS));
+        let defender = &world.history().now().robots[3];
+        let direction = (y - defender.pose.y).atan2(x - defender.pose.x);
+        assert_nobody_hit_anything(&world);
+        println!("({x}, {y}): {:.0} mm away", defender.clearance_mm);
+        assert!(defender.clearance_mm < MAX_GAP_MM, "far from ({x}, {y})");
+        assert!((direction - defender.pose.theta).cos() > 0.95, "looks away from ({x}, {y})");
     }
 }
 
@@ -308,5 +324,6 @@ fn a_match_with_noise_plays_the_same_way_every_time() {
     let poses = |world: &World| -> Vec<_> {
         world.history().now().robots.iter().map(|robot| robot.pose).collect()
     };
-    assert_eq!(poses(&attack(true)), poses(&attack(true)));
+    let play = || attack(true, Obstacle::robot(0.0, 0.0, MAIN_ROBOT_RADIUS));
+    assert_eq!(poses(&play()), poses(&play()));
 }

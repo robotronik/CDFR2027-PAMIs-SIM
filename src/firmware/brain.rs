@@ -1,6 +1,7 @@
 // The BrainBoard's pathfinding, lidar and logic, compiled from C++ through brain.cpp. The structs have the same layout there
 
 use super::control::RobotPose;
+use super::protocol::TableMessage;
 use std::ffi::{CStr, c_char};
 use std::ptr::{self, NonNull};
 use std::slice;
@@ -67,21 +68,35 @@ struct RawLogic {
     _private: [u8; 0],
 }
 
+#[repr(C)]
+struct RawGoal {
+    has_pose: bool,
+    pose: Pose,
+    is_direct: bool,
+    is_attacking: bool,
+    attacked: Point,
+}
+
 unsafe extern "C" {
     safe fn brainTable() -> RawTable;
     fn brainMakeGrid(objects: *const Obstacle, count: usize, costs: *mut u8);
     fn brainLidarToTable(degrees: f32, distance: f32, pose: *const Pose) -> Point;
     fn brainEmergencyStop(
         pose: *const Pose, target: *const Pose, seen: *const Square, seen_count: usize,
-        close_cycles: *mut i32,
+        attacked: *const Point, close_cycles: *mut i32,
     ) -> bool;
     fn brainPlayer(index: usize) -> RawPlayer;
     safe fn brainPhaseName(elapsed_ms: i64) -> *const c_char;
     fn brainCreateLogic(player: usize) -> *mut RawLogic;
     fn brainDestroyLogic(logic: *mut RawLogic);
     fn brainRunRole(
-        logic: *mut RawLogic, elapsed_ms: i64, pose: *const Pose, goal: *mut Pose,
-    ) -> bool;
+        logic: *mut RawLogic, elapsed_ms: i64, pose: *const Pose, message: *const TableMessage,
+        opponents: *const Square, opponent_count: usize,
+    ) -> RawGoal;
+}
+
+pub fn pointer_to<T>(value: Option<&T>) -> *const T {
+    value.map_or(ptr::null(), ptr::from_ref)
 }
 
 impl From<RobotPose> for Pose {
@@ -143,16 +158,18 @@ pub fn lidar_to_table(degrees: f32, distance: f32, pose: RobotPose) -> Point {
     unsafe { brainLidarToTable(degrees, distance, &pose.into()) }
 }
 
-// target: None for a move that is a stop. seen: the obstacles, None without lidar data. close_cycles: kept from
-// one call to the next
+// target: None for a move that is a stop. seen: the obstacles, None without lidar data. attacked: the PAMI it
+// ignores. close_cycles: kept from one call to the next
 pub fn emergency_stop(
-    pose: RobotPose, target: Option<RobotPose>, seen: Option<&[Square]>, close_cycles: &mut i32,
+    pose: RobotPose, target: Option<RobotPose>, seen: Option<&[Square]>, attacked: Option<&Point>,
+    close_cycles: &mut i32,
 ) -> bool {
     let (seen, count) = seen.map_or((ptr::null(), 0), |seen| (seen.as_ptr(), seen.len()));
     let target = target.map(Pose::from);
-    let target = target.as_ref().map_or(ptr::null(), ptr::from_ref);
-    // SAFETY: reads the poses and the squares, and writes the counter
-    unsafe { brainEmergencyStop(&pose.into(), target, seen, count, close_cycles) }
+    let target = pointer_to(target.as_ref());
+    let attacked = pointer_to(attacked);
+    // SAFETY: reads the poses, the squares and the point, and writes the counter
+    unsafe { brainEmergencyStop(&pose.into(), target, seen, count, attacked, close_cycles) }
 }
 
 // One line of PAMI_CONFIGS
@@ -181,6 +198,16 @@ fn constant_text(text: *const c_char) -> &'static str {
 // The logic of one PAMI, with the role PAMI_CONFIGS gives it
 pub struct Logic(NonNull<RawLogic>);
 
+#[derive(Default)]
+pub struct Goal {
+    // None: it wants to stay there
+    pub pose: Option<RobotPose>,
+    // Without the pathfinding
+    pub is_direct: bool,
+    // The opposing PAMI it no longer avoids
+    pub attacked: Option<Point>,
+}
+
 impl Logic {
     pub fn new(player: usize) -> Self {
         assert!(player < PLAYER_COUNT);
@@ -189,13 +216,22 @@ impl Logic {
         Self(NonNull::new(logic).expect("new never returns null"))
     }
 
-    // Where the role wants to go. None: nowhere
-    pub fn goal(&mut self, elapsed_ms: i64, pose: RobotPose) -> Option<RobotPose> {
-        let mut goal = Pose::default();
-        // SAFETY: the logic lives as long as self, and one pose is written
-        let has_goal =
-            unsafe { brainRunRole(self.0.as_ptr(), elapsed_ms, &pose.into(), &mut goal) };
-        has_goal.then(|| goal.into())
+    // message: the last one from the mast, None if it is too old
+    pub fn goal(
+        &mut self, elapsed_ms: i64, pose: RobotPose, message: Option<&TableMessage>,
+        opponents: &[Square],
+    ) -> Goal {
+        let (message, count) = (pointer_to(message), opponents.len());
+        // SAFETY: the logic lives as long as self. Reads the pose, the message and the squares
+        let raw = unsafe {
+            let logic = self.0.as_ptr();
+            brainRunRole(logic, elapsed_ms, &pose.into(), message, opponents.as_ptr(), count)
+        };
+        Goal {
+            pose: raw.has_pose.then(|| raw.pose.into()),
+            is_direct: raw.is_direct,
+            attacked: raw.is_attacking.then_some(raw.attacked),
+        }
     }
 }
 

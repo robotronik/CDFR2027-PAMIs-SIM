@@ -181,13 +181,6 @@ impl World {
         }
     }
 
-    // In a match too: stands for a role, that gives no goal yet
-    #[cfg(test)]
-    pub fn send_pami(&mut self, robot: usize, goal: RobotPose) {
-        self.robots[robot].send_to(goal);
-        self.move_start_tick = self.tick;
-    }
-
     pub fn advance(&mut self, ticks: usize) {
         for _ in 0..ticks {
             if self.is_settled() {

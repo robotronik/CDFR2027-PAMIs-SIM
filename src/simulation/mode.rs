@@ -4,7 +4,7 @@ use super::robot::{Driver, Robot};
 use crate::firmware::{
     self, ControlParams, Logic, Obstacle, PLAYER_COUNT, RobotPose, TABLE, make_grid,
 };
-use crate::game::{BLUE_STABLES, START_SLOTS, YELLOW_MOATS};
+use crate::game::{BLUE_STABLES, YELLOW_MOATS};
 
 #[derive(Clone, Copy)]
 pub enum Mode {
@@ -37,8 +37,7 @@ impl Mode {
             }
             Self::Match(players) => {
                 let playing = (0..PLAYER_COUNT).filter(|&player| players[player]);
-                let slots = playing.zip(START_SLOTS);
-                slots.map(|(player, slot)| new_player(player, slot, gains)).collect()
+                playing.map(|player| new_player(player, gains)).collect()
             }
         }
     }
@@ -52,10 +51,7 @@ impl Mode {
     }
 }
 
-// slot: where it starts until the Brain has a real start pose for it
-fn new_player(player: usize, slot: RobotPose, gains: ControlParams) -> Robot {
+fn new_player(player: usize, gains: ControlParams) -> Robot {
     let config = firmware::player(player);
-    let has_start = config.start != RobotPose::default();
-    let start = if has_start { config.start } else { slot };
-    Robot::new(config.id, Driver::Logic(Logic::new(player)), start, gains)
+    Robot::new(config.id, Driver::Logic(Logic::new(player)), config.start, gains)
 }

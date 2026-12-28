@@ -6,8 +6,8 @@ use super::mast_image::MastImage;
 use super::noise::Noise;
 use super::world::{MAST_TICKS, TICK_MS};
 use crate::firmware::{
-    self, CONTROL_PERIOD, ControlLoop, ControlParams, Logic, Objects, Obstacle, PROTOCOL,
-    RobotPose, RobotVel, Square, TableMessage,
+    self, CONTROL_PERIOD, ControlLoop, ControlParams, Goal, Knowledge, Logic, Objects, Obstacle,
+    PROTOCOL, Point, RobotPose, RobotVel, Square, TableMessage,
 };
 use std::rc::Rc;
 
@@ -17,6 +17,9 @@ const LIDAR_TICKS: usize = 100 / TICK_MS;
 const PLAN_TICKS: usize = 100 / TICK_MS;
 // Pose read to path followed: 10 ms of SPI, 25 ms of A*, a logic cycle, then SPI again
 const PLAN_LATENCY_TICKS: usize = 60 / TICK_MS;
+
+// LogicTask::driveTo follows a path that ends this close to the goal
+const GOAL_TOLERANCE_MM: f32 = 200.0;
 
 const MOVING_MM_S: f32 = 5.0;
 const MOVING_RAD_S: f32 = 0.05;
@@ -120,6 +123,8 @@ pub struct Robot {
     close_cycles: i32,
     // The last table from the mast, and when it came
     heard: Option<(TableMessage, usize)>,
+    // The PAMI its role attacks
+    attacked: Option<Point>,
 }
 
 impl Robot {
@@ -135,6 +140,7 @@ impl Robot {
             held_pose: start,
             noise: Noise::new(NOISE_SEED + id as u64),
             heard: None,
+            attacked: None,
             close_cycles: 0,
         }
     }
@@ -153,6 +159,7 @@ impl Robot {
         self.body = Body::at_rest(pose);
         self.path_on_its_way = None;
         self.close_cycles = 0;
+        self.attacked = None;
         self.set_target(None);
     }
 
@@ -222,17 +229,35 @@ impl Robot {
 
     // Follows LogicTask::cycle, that can't be compiled here
     fn decide(&mut self, around: &Surroundings) {
-        let pose = self.state.pose;
-        self.state.goal = match &mut self.driver {
-            Driver::Mouse(goal) => Some(*goal),
-            Driver::Logic(logic) => logic.goal((around.tick * TICK_MS) as i64, pose),
+        let (pose, tick) = (self.state.pose, around.tick);
+        let message = self.fresh_message(tick);
+        let goal = match &mut self.driver {
+            Driver::Mouse(goal) => Goal { pose: Some(*goal), ..Goal::default() },
+            Driver::Logic(logic) => {
+                let elapsed_ms = (tick * TICK_MS) as i64;
+                logic.goal(elapsed_ms, pose, message.as_ref(), &self.state.opponents)
+            }
         };
-        // It waits until the path to this goal is planned
-        let path = self.state.path.as_ref();
-        let path = path.filter(|path| path.last() == self.state.goal.as_ref());
+        self.state.goal = goal.pose;
+        self.attacked = goal.attacked;
+        // It waits until the path to this goal, or one next to it, is planned
+        let is_near = |end: &RobotPose, goal: RobotPose| {
+            (end.x - goal.x).hypot(end.y - goal.y) < GOAL_TOLERANCE_MM
+        };
+        let is_to_goal = |path: &&Vec<RobotPose>| {
+            path.last().zip(goal.pose).is_some_and(|(end, goal)| is_near(end, goal))
+        };
+        let path = self.state.path.as_ref().filter(is_to_goal);
         let next = path.and_then(|path| path.first()).copied();
+        let next = if goal.is_direct { goal.pose } else { next };
         let seen = self.state.has_lidar_data.then_some(&self.state.seen[..]);
-        let is_blocked = firmware::emergency_stop(pose, next, seen, &mut self.close_cycles);
+        let is_blocked = firmware::emergency_stop(
+            pose,
+            next,
+            seen,
+            self.attacked.as_ref(),
+            &mut self.close_cycles,
+        );
         self.state.is_emergency_stop = is_blocked;
         let target = if is_blocked { None } else { next };
         // Only a new move is sent
@@ -243,8 +268,13 @@ impl Robot {
 
     fn plan(&mut self, around: &Surroundings) {
         let message = self.planning_message(around.tick);
+        let known = Knowledge {
+            message: message.as_ref(),
+            opponents: &self.state.opponents,
+            attacked: self.attacked.as_ref(),
+        };
         if around.grid.is_none() {
-            let costs = firmware::known_grid(message.as_ref(), &self.state.opponents);
+            let costs = firmware::known_grid(known);
             if self.state.known_grid.as_deref() != Some(&costs[..]) {
                 self.state.known_grid = Some(costs.into());
             }
@@ -256,7 +286,7 @@ impl Robot {
             }
             match around.grid {
                 Some(grid) => firmware::plan_path_on(grid, pose, goal),
-                None => firmware::plan_path(message.as_ref(), &self.state.opponents, pose, goal),
+                None => firmware::plan_path(known, pose, goal),
             }
         });
     }

@@ -1,9 +1,8 @@
 // What one PAMI makes of the table: from its lidar and the mast to its obstacles and its path
 
-use super::brain::{Point, Pose, Square, TABLE};
+use super::brain::{Point, Pose, Square, TABLE, pointer_to};
 use super::control::RobotPose;
 use super::protocol::TableMessage;
-use std::ptr;
 use std::sync::Mutex;
 
 const MAX_POINTS: usize = 64;
@@ -20,11 +19,12 @@ struct ObjectCounts {
 unsafe extern "C" {
     fn brainKnownGrid(
         message: *const TableMessage, opponents: *const Square, opponent_count: usize,
-        costs: *mut u8,
+        attacked: *const Point, costs: *mut u8,
     );
     fn brainPlanPath(
         message: *const TableMessage, opponents: *const Square, opponent_count: usize,
-        pose: *const Pose, goal: *const Pose, points: *mut Pose, max_points: usize,
+        attacked: *const Point, pose: *const Pose, goal: *const Pose, points: *mut Pose,
+        max_points: usize,
     ) -> usize;
     fn brainPlanPathOnGrid(
         costs: *const u8, pose: *const Pose, goal: *const Pose, points: *mut Pose,
@@ -43,10 +43,6 @@ pub struct Objects {
     pub obstacles: Vec<Square>,
     // What the mast doesn't know
     pub opponents: Vec<Square>,
-}
-
-fn pointer_to(message: Option<&TableMessage>) -> *const TableMessage {
-    message.map_or(ptr::null(), ptr::from_ref)
 }
 
 // rotation: its points in the table frame. message: the last one from the mast
@@ -72,19 +68,27 @@ pub fn publish_objects(
     Objects { obstacles, opponents }
 }
 
+// What a PAMI plans its path with
+#[derive(Clone, Copy)]
+pub struct Knowledge<'a> {
+    pub message: Option<&'a TableMessage>,
+    pub opponents: &'a [Square],
+    pub attacked: Option<&'a Point>,
+}
+
 // The costs the next path is planned on, one per tile
-pub fn known_grid(message: Option<&TableMessage>, opponents: &[Square]) -> Vec<u8> {
+pub fn known_grid(Knowledge { message, opponents, attacked }: Knowledge) -> Vec<u8> {
     let mut costs = vec![0; TABLE.lines * TABLE.columns];
-    let message = pointer_to(message);
+    let (message, attacked) = (pointer_to(message), pointer_to(attacked));
+    let (opponents, count) = (opponents.as_ptr(), opponents.len());
     // SAFETY: costs has the size of the C++ grid
-    unsafe { brainKnownGrid(message, opponents.as_ptr(), opponents.len(), costs.as_mut_ptr()) };
+    unsafe { brainKnownGrid(message, opponents, count, attacked, costs.as_mut_ptr()) };
     costs
 }
 
-// With what the PAMI knows. Empty when there is no path
-pub fn plan_path(
-    message: Option<&TableMessage>, opponents: &[Square], pose: RobotPose, goal: RobotPose,
-) -> Vec<RobotPose> {
+// Empty when there is no path
+pub fn plan_path(known: Knowledge, pose: RobotPose, goal: RobotPose) -> Vec<RobotPose> {
+    let Knowledge { message, opponents, attacked } = known;
     let mut points = [Pose::default(); MAX_POINTS];
     let _guard = PLANNER.lock().unwrap();
     // SAFETY: reads the message and the squares, and writes at most MAX_POINTS poses
@@ -93,6 +97,7 @@ pub fn plan_path(
             pointer_to(message),
             opponents.as_ptr(),
             opponents.len(),
+            pointer_to(attacked),
             &pose.into(),
             &goal.into(),
             points.as_mut_ptr(),

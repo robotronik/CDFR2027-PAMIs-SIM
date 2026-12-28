@@ -46,26 +46,37 @@ static void hearMast(const TableMessage* message, TableState& table) {
     }
 }
 
+// attacked: nullptr if there is none
+static void ignoreAttacked(const Point* attacked, std::vector<Square>& robots) {
+    if (attacked != nullptr) {
+        Pami pami;
+        pami.attacked.set(*attacked);
+        dropAttacked(robots, pami);
+    }
+}
+
 // What pathfinding.cpp gives planPath
 struct Known {
     std::vector<Stone> stones;
     std::vector<Square> robots;
 };
 
-static Known knownObjects(const TableMessage* message, const Square* opponents, size_t opponentCount) {
+static Known knownObjects(const TableMessage* message, const Square* opponents, size_t opponentCount,
+                          const Point* attacked) {
     TableState table;
     hearMast(message, table);
+    table.opponents.pamis.set({opponents, opponents + opponentCount});
     Known known;
     table.stones.get(&known.stones);
-    known.robots = robotsFromMast(table);
-    known.robots.insert(known.robots.end(), opponents, opponents + opponentCount);
+    known.robots = knownRobots(table);
+    ignoreAttacked(attacked, known.robots);
     return known;
 }
 
 // The grid planPath plans on with what this PAMI knows, to draw it
 extern "C" void brainKnownGrid(const TableMessage* message, const Square* opponents, size_t opponentCount,
-                               uint8_t* costs) {
-    Known known = knownObjects(message, opponents, opponentCount);
+                               const Point* attacked, uint8_t* costs) {
+    Known known = knownObjects(message, opponents, opponentCount, attacked);
     Grid grid;
     fillGrid(grid, known.stones, known.robots);
     std::memcpy(costs, &grid, sizeof(grid));
@@ -79,8 +90,9 @@ static size_t writePoses(const std::vector<Pose>& path, Pose* points, size_t max
 
 // With what this PAMI knows. Writes up to maxPoints and returns how many. 0: no path
 extern "C" size_t brainPlanPath(const TableMessage* message, const Square* opponents, size_t opponentCount,
-                                const Pose* pose, const Pose* goal, Pose* points, size_t maxPoints) {
-    Known known = knownObjects(message, opponents, opponentCount);
+                                const Point* attacked, const Pose* pose, const Pose* goal, Pose* points,
+                                size_t maxPoints) {
+    Known known = knownObjects(message, opponents, opponentCount, attacked);
     return writePoses(planPath(*pose, *goal, known.stones, known.robots), points, maxPoints);
 }
 
@@ -133,7 +145,7 @@ static constexpr int PARKED_CYCLES = 1000 / LOGIC_PERIOD_MS;
 // Follows LogicTask::applyEmergencyStop: keep them in step. target: nullptr for a move that is a stop.
 // seen: the obstacles, nullptr without lidar data. True: the PAMI must not move
 extern "C" bool brainEmergencyStop(const Pose* pose, const Pose* target, const Square* seen, size_t seenCount,
-                                   int* closeCycles) {
+                                   const Point* attacked, int* closeCycles) {
     if (target == nullptr) {
         *closeCycles = std::max(*closeCycles - 1, 0);
         return false;
@@ -142,6 +154,7 @@ extern "C" bool brainEmergencyStop(const Pose* pose, const Pose* target, const S
         return true;
     }
     std::vector<Square> obstacles(seen, seen + seenCount);
+    ignoreAttacked(attacked, obstacles);
     if (!mustStop(*pose, *target, obstacles, STOP_DISTANCE_MM)) {
         *closeCycles = std::max(*closeCycles - 1, 0);
         return false;
@@ -172,6 +185,14 @@ struct Logic {
     RobotState state;
 };
 
+struct RoleGoal {
+    bool hasPose; // false: the role wants to stay there
+    Pose pose;
+    bool isDirect; // without the pathfinding
+    bool isAttacking;
+    Point attacked;
+};
+
 static std::unique_ptr<Role> makeRole(RoleId id) {
     if (id == RoleId::Attacker) {
         return std::make_unique<Attacker>();
@@ -189,9 +210,13 @@ static Goal runRole(Logic& logic, Phase phase) {
     return goal;
 }
 
-// Before the start signal, the robot measures its pose from where it was turned on
+// Blue. Before the start signal, the robot measures its pose from where it was turned on
 extern "C" Logic* brainCreateLogic(size_t player) {
-    Logic* logic = new Logic{makeRole(PAMI_CONFIGS[player].role), {Pose{}, {}}};
+    const PamiConfig& config = PAMI_CONFIGS[player];
+    Logic* logic = new Logic{makeRole(config.role), {}};
+    logic->state.pose = Pose{};
+    logic->state.start = teamPose(config.start, Team::Blue);
+    logic->state.post = teamPose(config.post, Team::Blue);
     runRole(*logic, Phase::Waiting);
     return logic;
 }
@@ -200,10 +225,16 @@ extern "C" void brainDestroyLogic(Logic* logic) {
     delete logic;
 }
 
-// Writes the goal. False: the role wants to stay there
-extern "C" bool brainRunRole(Logic* logic, int64_t elapsedMs, const Pose* pose, Pose* goal) {
+// Follows LogicTask::readState: keep them in step. message: nullptr if the mast is silent
+extern "C" RoleGoal brainRunRole(Logic* logic, int64_t elapsedMs, const Pose* pose, const TableMessage* message,
+                                 const Square* opponents, size_t opponentCount) {
     logic->state.pose = *pose;
-    std::optional<Pose> wanted = runRole(*logic, matchPhase(true, elapsedMs)).pose;
-    *goal = wanted.value_or(Pose{});
-    return wanted.has_value();
+    TableState table;
+    hearMast(message, table);
+    table.opponents.pamis.set({opponents, opponents + opponentCount});
+    logic->state.robots = knownRobots(table);
+    logic->state.opposingPamis = opposingPamis(table);
+    Goal goal = runRole(*logic, matchPhase(true, elapsedMs));
+    return {goal.pose.has_value(), goal.pose.value_or(Pose{}), goal.isDirect, goal.attacked.has_value(),
+            goal.attacked.value_or(Point{})};
 }

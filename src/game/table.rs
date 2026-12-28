@@ -19,14 +19,6 @@ pub const YELLOW_MOATS: [Zone; 3] = [
     moat("bottom moat", 571.0, -679.0, -FRAC_PI_4),
 ];
 
-// Two PAMIs side by side in each stable, the inner one first
-pub const START_SLOTS: [RobotPose; 4] =
-    [start_slot(-775.0), start_slot(-925.0), start_slot(775.0), start_slot(925.0)];
-
-const fn start_slot(x: f32) -> RobotPose {
-    RobotPose { x, y: 1400.0, theta: 0.0 }
-}
-
 // angle: the long side, from the x axis
 pub struct Zone {
     pub name: &'static str,
@@ -109,15 +101,6 @@ impl Obstacle {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn two_pamis_fit_in_each_stable() {
-        for (slot, start) in START_SLOTS.into_iter().enumerate() {
-            assert!(BLUE_STABLES[slot / 2].contains_all_of(start), "slot {slot}");
-        }
-        assert!(START_SLOTS[0].x - START_SLOTS[1].x > 2.0 * TABLE.robot_radius);
-        assert!(START_SLOTS[3].x - START_SLOTS[2].x > 2.0 * TABLE.robot_radius);
-    }
 
     #[test]
     fn a_turned_zone_is_measured_along_its_own_sides() {

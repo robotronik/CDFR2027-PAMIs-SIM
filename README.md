@@ -40,7 +40,7 @@ cargo test
 control loop.
 
 **Match** (in the Match tab): up to 4 PAMIs run the Brain's real logic for 100 s, and the PAMIs' points are counted.
-Each one gets its role from `PAMI_CONFIGS`, and starts in a stable until its start pose there is filled in.
+Each one gets its role, its start pose and its post from `PAMI_CONFIGS`.
 
 To try a role, write it in the Brain (`Attacker.cpp`, `Defender.cpp`), then `cargo run --release` again. Three limits:
 
