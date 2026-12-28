@@ -138,11 +138,11 @@ extern "C" ObjectCounts brainPublishObjects(const Point* rotation, size_t count,
     return {obstacleCount, opponentCount};
 }
 
-// The constants of LogicTask.cpp
+// The constants of logicTask.cpp
 static constexpr int LOGIC_PERIOD_MS = 20;
 static constexpr int PARKED_CYCLES = 1000 / LOGIC_PERIOD_MS;
 
-// Follows LogicTask::applyEmergencyStop: keep them in step. target: nullptr for a move that is a stop.
+// Follows findDanger of logicTask.cpp: keep them in step. target: nullptr for a move that is a stop.
 // seen: the obstacles, nullptr without lidar data. True: the PAMI must not move
 extern "C" bool brainEmergencyStop(const Pose* pose, const Pose* target, const Square* seen, size_t seenCount,
                                    const Point* attacked, int* closeCycles) {
@@ -179,7 +179,7 @@ extern "C" const char* brainPhaseName(int64_t elapsedMs) {
     return phaseName(matchPhase(true, elapsedMs));
 }
 
-// A role and what LogicTask gives it
+// A role and what logicTask.cpp gives it
 struct Logic {
     std::unique_ptr<Role> role;
     RobotState state;
@@ -225,7 +225,7 @@ extern "C" void brainDestroyLogic(Logic* logic) {
     delete logic;
 }
 
-// Follows LogicTask::readState: keep them in step. message: nullptr if the mast is silent
+// Follows readState of logicTask.cpp: keep them in step. message: nullptr if the mast is silent
 extern "C" RoleGoal brainRunRole(Logic* logic, int64_t elapsedMs, const Pose* pose, const TableMessage* message,
                                  const Square* opponents, size_t opponentCount) {
     logic->state.pose = *pose;

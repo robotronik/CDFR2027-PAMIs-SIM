@@ -27,13 +27,14 @@ Four layers, and `mast` beside `ui`. Each one only uses those under it:
   `lidar.rs`: its rays. `mast_image.rs`: what the mast knows, for the simulated PAMIs and the real ones.
   `noise.rs`: sensor noise from a fixed seed, so a match replays. `referee.rs`: applies the rules during a match. `drive.rs`: how well a move went.
 - `game`: the 2027 rules: `table.rs` (zones, sizes), `score.rs`.
-- `firmware`: the boards' code. `build.rs` compiles the Brain's `path.cpp`, `scan.cpp`, `mastLink/protocol.cpp` and
-  `components/logic` (all but `LogicTask.cpp`) with `brain.cpp`, mirrors the mast messages (`protocol.rs`), and
-  includes the Control's `control_law.rs` and `robot_state.rs`. `knowledge.rs`: from the lidar and the mast to the
-  obstacles and the path.
-  `Robot::decide` follows `LogicTask::cycle`, `brainPublishObjects` follows `publishObjects` (`lidarTask.cpp`) and
-  `knownObjects` follows `pathfinding.cpp`, `brainRunRole` follows `LogicTask::readState`, `brainEmergencyStop` follows
-  `LogicTask::applyEmergencyStop`: keep them in step.
+- `firmware`: the boards' code. `build.rs` compiles the Brain's `path.cpp`, `scan.cpp`, `Pami.cpp`,
+  `mastLink/protocol.cpp` and `components/logic` (all but `logicTask.cpp`) with `brain.cpp`, mirrors the mast messages
+  (`protocol.rs`), and includes the Control's `control_law.rs` and `robot_state.rs`. `knowledge.rs`: from the lidar and
+  the mast to the obstacles and the path.
+  Some code copies what can't be compiled here, keep it in step:
+  - `logicTask.cpp`: `Robot::decide` (`cycle`), `brainRunRole` (`readState`), `brainEmergencyStop` (`findDanger`).
+  - `lidarTask.cpp`: `brainPublishObjects` (`publishObjects`).
+  - `pathfinding.cpp`: `knownObjects`.
 
 ## Rules
 

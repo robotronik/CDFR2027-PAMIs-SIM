@@ -18,7 +18,7 @@ const PLAN_TICKS: usize = 100 / TICK_MS;
 // Pose read to path followed: 10 ms of SPI, 25 ms of A*, a logic cycle, then SPI again
 const PLAN_LATENCY_TICKS: usize = 60 / TICK_MS;
 
-// LogicTask::driveTo follows a path that ends this close to the goal
+// driveTo of logicTask.cpp follows a path that ends this close to the goal
 const GOAL_TOLERANCE_MM: f32 = 200.0;
 
 const MOVING_MM_S: f32 = 5.0;
@@ -227,7 +227,7 @@ impl Robot {
         self.state.opponents = opponents;
     }
 
-    // Follows LogicTask::cycle, that can't be compiled here
+    // Follows cycle of logicTask.cpp, that can't be compiled here
     fn decide(&mut self, around: &Surroundings) {
         let (pose, tick) = (self.state.pose, around.tick);
         let message = self.fresh_message(tick);

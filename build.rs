@@ -30,12 +30,14 @@ fn compile_brain(components: &Path) {
     .map(|directory| components.join(directory));
     let scan = components.join("lidar/src/scan.cpp");
     let mast = components.join("mastLink/src/protocol.cpp");
+    let pami = components.join("pami/src/Pami.cpp");
     let logic = components.join("logic/src");
     println!("cargo::rerun-if-changed=src/firmware/brain.cpp");
     println!("cargo::rerun-if-changed=src/firmware/protocol.cpp");
     println!("cargo::rerun-if-changed={}", logic.display());
     println!("cargo::rerun-if-changed={}", scan.display());
     println!("cargo::rerun-if-changed={}", mast.display());
+    println!("cargo::rerun-if-changed={}", pami.display());
     for include in &includes {
         println!("cargo::rerun-if-changed={}", include.display());
     }
@@ -47,6 +49,7 @@ fn compile_brain(components: &Path) {
         .file("src/firmware/protocol.cpp")
         .file(scan)
         .file(mast)
+        .file(pami)
         .files(logic_sources(&logic))
         // The empty phases of the roles don't use their parameter
         .flag_if_supported("-Wno-unused-parameter")
@@ -57,7 +60,7 @@ fn compile_brain(components: &Path) {
 fn logic_sources(directory: &Path) -> Vec<PathBuf> {
     let files = fs::read_dir(directory).expect("the Brain has a logic component");
     let paths = files.map(|file| file.unwrap().path());
-    paths.filter(|path| !path.ends_with("LogicTask.cpp")).collect()
+    paths.filter(|path| !path.ends_with("logicTask.cpp")).collect()
 }
 
 // #[path] can't read a variable, so the modules are declared in a generated file
