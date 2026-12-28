@@ -26,7 +26,7 @@ struct Table {
 
 extern "C" Table brainTable() {
     return {GRID_LINES,       GRID_COLUMNS,      QUARRIES,     std::size(QUARRIES),
-            TABLE_HALF_WIDTH, TABLE_HALF_LENGTH, ROBOT_RADIUS, BLOCKED};
+            TABLE_HALF_WIDTH, TABLE_HALF_LENGTH, OWN_RADIUS, BLOCKED};
 }
 
 // fillGrid, but with the simulator's own objects: the perfect grid of free drive. costs: lines * columns
@@ -50,8 +50,8 @@ static void hearMast(const TableMessage* message, TableState& table) {
 static void ignoreAttacked(const Point* attacked, std::vector<Square>& robots) {
     if (attacked != nullptr) {
         Pami pami;
-        pami.attacked.set(*attacked);
-        dropAttacked(robots, pami);
+        pami.attackedPami.set(*attacked);
+        dropAttackedPami(robots, pami);
     }
 }
 
@@ -125,15 +125,14 @@ extern "C" ObjectCounts brainPublishObjects(const Point* rotation, size_t count,
                                             size_t maxObjects) {
     TableState table;
     hearMast(message, table);
-    std::vector<Point> copy(rotation, rotation + count);
-    std::span<Point> points = copy;
+    std::vector<Point> points(rotation, rotation + count);
 
     std::vector<Stone> stones;
     table.stones.get(&stones, MAX_AGE);
-    points = dropStones(points, stones);
+    dropStones(points, stones);
     size_t obstacleCount = writeSquares(findObjects(points, *lidar), obstacles, maxObjects);
 
-    points = dropRobots(points, robotsFromMast(table));
+    dropRobots(points, robotsFromMast(table));
     size_t opponentCount = writeSquares(findObjects(points, *lidar), opponents, maxObjects);
     return {obstacleCount, opponentCount};
 }
@@ -200,16 +199,6 @@ static std::unique_ptr<Role> makeRole(RoleId id) {
     return std::make_unique<Defender>();
 }
 
-static Goal runRole(Logic& logic, Phase phase) {
-    Goal goal = logic.role->run(phase, logic.state);
-    for (int id = 0; id < SERVO_COUNT; id++) {
-        if (goal.servos[id]) {
-            logic.state.servos[id] = goal.servos[id];
-        }
-    }
-    return goal;
-}
-
 // Blue. Before the start signal, the robot measures its pose from where it was turned on
 extern "C" Logic* brainCreateLogic(size_t player) {
     const PamiConfig& config = PAMI_CONFIGS[player];
@@ -217,7 +206,7 @@ extern "C" Logic* brainCreateLogic(size_t player) {
     logic->state.pose = Pose{};
     logic->state.start = teamPose(config.start, Team::Blue);
     logic->state.post = teamPose(config.post, Team::Blue);
-    runRole(*logic, Phase::Waiting);
+    logic->role->run(Phase::Waiting, logic->state);
     return logic;
 }
 
@@ -234,7 +223,7 @@ extern "C" RoleGoal brainRunRole(Logic* logic, int64_t elapsedMs, const Pose* po
     table.opponents.pamis.set({opponents, opponents + opponentCount});
     logic->state.robots = knownRobots(table);
     logic->state.opposingPamis = opposingPamis(table);
-    Goal goal = runRole(*logic, matchPhase(true, elapsedMs));
-    return {goal.pose.has_value(), goal.pose.value_or(Pose{}), goal.isDirect, goal.attacked.has_value(),
-            goal.attacked.value_or(Point{})};
+    Goal goal = logic->role->run(matchPhase(true, elapsedMs), logic->state);
+    return {goal.pose.has_value(), goal.pose.value_or(Pose{}), goal.isDirect, goal.attackedPami.has_value(),
+            goal.attackedPami.value_or(Point{})};
 }
