@@ -72,7 +72,7 @@ A switch in the Table tab, for both modes. On at first.
 - **On**: 500 rays, 10 times per second, given to the Brain's real `scan.cpp`, in the order of its lidar task:
   without the stones of the mast, what is left are the obstacles (yellow squares); without its robots too, the
   opposing PAMIs (blue squares). With the Brain's real emergency stop, the PAMI stops 300 mm
-  from the side of an obstacle ahead. After 1 s, it takes it for parked and only stops for what is in the lane it
+  from the side of an obstacle ahead. After 0.5 s, it takes it for parked and only stops for what is in the lane it
   is about to drive through. The squares are what the PAMI you follow sees.
 - **Off**: like the real one without lidar data, it doesn't move.
 

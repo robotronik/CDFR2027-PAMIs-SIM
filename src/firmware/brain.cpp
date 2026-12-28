@@ -140,7 +140,7 @@ extern "C" ObjectCounts brainPublishObjects(const Point* rotation, size_t count,
 
 // The constants of logicTask.cpp
 static constexpr int LOGIC_PERIOD_MS = 20;
-static constexpr int PARKED_CYCLES = 1000 / LOGIC_PERIOD_MS;
+static constexpr int PARKED_CYCLES = 500 / LOGIC_PERIOD_MS;
 
 // Follows findDanger of logicTask.cpp: keep them in step. target: nullptr for a move that is a stop.
 // seen: the obstacles, nullptr without lidar data. True: the PAMI must not move

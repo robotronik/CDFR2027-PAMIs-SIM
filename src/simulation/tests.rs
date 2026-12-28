@@ -213,7 +213,7 @@ fn one_beside_the_lane_lets_it_pass_after_a_while() {
 }
 
 #[test]
-fn a_parked_opponent_on_the_route_holds_it_1_s_then_it_goes_around() {
+fn a_parked_opponent_on_the_route_holds_it_half_a_second_then_it_goes_around() {
     let mut world = World::new();
     let start = world.history().now().robots[0].pose;
     let goal = YELLOW_MOATS[2].center();
@@ -227,7 +227,7 @@ fn a_parked_opponent_on_the_route_holds_it_1_s_then_it_goes_around() {
     let stopped = snapshots.iter().filter(|s| s.robots[0].is_emergency_stop).count();
     let stopped_s = stopped as f32 * TICK_S;
     println!("parked: stopped {stopped_s} s, arrival {:?}", drive.arrival_s);
-    assert!((0.9..2.0).contains(&stopped_s), "stopped {stopped_s} s");
+    assert!((0.4..1.5).contains(&stopped_s), "stopped {stopped_s} s");
     assert!(drive.arrival_s.is_some() && drive.clearance_mm > 0.0);
 }
 
