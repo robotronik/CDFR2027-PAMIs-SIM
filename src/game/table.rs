@@ -81,11 +81,11 @@ impl Zone {
 impl Obstacle {
     // A pile of 3 stones, its long side along y
     pub fn stones(x: f32, y: f32) -> Self {
-        Self { x, y, half_width: 55.0, half_length: 160.0, radius: 0.0 }
+        Self { x, y, half_width: 55.0, half_length: 160.0, radius: 0.0, theta: 0.0 }
     }
 
     pub fn robot(x: f32, y: f32, radius: f32) -> Self {
-        Self { x, y, half_width: 0.0, half_length: 0.0, radius }
+        Self { x, y, half_width: 0.0, half_length: 0.0, radius, theta: 0.0 }
     }
 
     pub fn is_robot(&self) -> bool {

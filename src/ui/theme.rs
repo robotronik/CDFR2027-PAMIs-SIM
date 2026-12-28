@@ -13,6 +13,8 @@ const STANDARD_CONTRAST: f64 = 0.0;
 // On the playmat, that has every other hue: what the PAMI is going to do, and what it did
 pub const PLAN: Color32 = Color32::from_rgb(255, 60, 170);
 pub const TRAIL: Color32 = Color32::from_rgb(120, 40, 220);
+// What a PAMI takes for an opposing PAMI
+pub const OPPONENT: Color32 = Color32::from_rgb(0, 190, 255);
 
 pub const GOOD: Color32 = Color32::from_rgb(10, 172, 35);
 pub const WARNING: Color32 = Color32::from_rgb(251, 179, 21);

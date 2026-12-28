@@ -1,9 +1,7 @@
 // From the bytes of a report to the bytes of its answer
 
 use super::{PAMI_IDS, RealPami, State};
-use crate::firmware::{
-    MAX_ALLY_PAMIS, PROTOCOL, Point, ReportMessage, RobotPose, StartMessage, TableMessage,
-};
+use crate::firmware::{PROTOCOL, ReportMessage, RobotPose, StartMessage, TableMessage};
 use std::time::Instant;
 use std::{ptr, slice};
 
@@ -43,35 +41,13 @@ fn start_message(elapsed_ms: u32) -> StartMessage {
     }
 }
 
-fn table_message(state: &State, asking: u8) -> TableMessage {
-    let mut message = TableMessage {
-        version: PROTOCOL.version,
-        message_type: PROTOCOL.table_type,
-        ..Default::default()
-    };
-    for (slot, ally) in message.ally_pamis.iter_mut().zip(allies(state, asking)) {
-        *slot = ally;
-        message.ally_pami_count += 1;
-    }
-    if let Some(opponent) = state.table.opponent {
-        message.opponents[0] = opponent;
-        message.opponent_count = 1;
-    }
-    for (slot, &stone) in message.stones.iter_mut().zip(&state.table.stones) {
-        *slot = stone;
-        message.stone_count += 1;
-    }
-    message
-}
-
 // A real PAMI takes the place of the simulated one with its id. Before its start, its pose means nothing
-fn allies(state: &State, asking: u8) -> impl Iterator<Item = Point> {
-    let mut pamis = state.table.simulated_pamis;
+fn table_message(state: &State, asking: u8) -> TableMessage {
+    let mut image = state.table.image.clone();
     for real in state.real_pamis() {
-        pamis[usize::from(real.id) - 1] = real.has_started.then(|| real.pose.into());
+        image.pamis[usize::from(real.id) - 1] = real.has_started.then(|| real.pose.into());
     }
-    pamis[usize::from(asking) - 1] = None;
-    pamis.into_iter().flatten().take(MAX_ALLY_PAMIS)
+    image.message_for(asking)
 }
 
 fn bytes_of<T: Copy>(message: &T) -> Vec<u8> {

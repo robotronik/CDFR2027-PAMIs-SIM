@@ -21,7 +21,10 @@ pub fn table(ui: &mut Ui, scene: &Scene, commands: &mut Vec<Command>) {
     if let Mode::FreeDrive(drive) = scene.world.mode() {
         card(ui, "Drive", |ui| commands.extend(free_drive(ui, drive)));
     }
-    card(ui, "Lidar", |ui| commands.extend(lidar_switch(ui, scene)));
+    card(ui, "Sensors", |ui| {
+        commands.extend(lidar_switch(ui, scene));
+        commands.extend(mast_switch(ui, scene));
+    });
     card(ui, "Obstacles", |ui| commands.extend(obstacles(ui, scene)));
 }
 
@@ -67,11 +70,23 @@ fn lidar_switch(ui: &mut Ui, scene: &Scene) -> Option<Command> {
     let mut is_used = scene.world.uses_lidar();
     let is_changed = ui.add(MaterialSwitch::new(&mut is_used).text("Simulate the lidar")).changed();
     ui.weak(if is_used {
-        "The PAMI stops in front of what it finds (yellow dots), stones included"
+        "It stops for an obstacle (yellow squares) ahead, then goes around a parked one. Blue ones: it takes them \
+         for opposing PAMIs"
     } else {
-        "The PAMI sees nothing, so nothing stops it"
+        "Like the real one without lidar data, the PAMI doesn't move"
     });
     is_changed.then_some(Command::UseLidar(is_used))
+}
+
+fn mast_switch(ui: &mut Ui, scene: &Scene) -> Option<Command> {
+    let mut is_used = scene.world.uses_mast();
+    let is_changed = ui.add(MaterialSwitch::new(&mut is_used).text("Simulate the mast")).changed();
+    ui.weak(if is_used {
+        "It tells the PAMIs where the stones, the main robot and the other PAMIs are"
+    } else {
+        "Silent: paths only know the last stones it gave, or where they start"
+    });
+    is_changed.then_some(Command::UseMast(is_used))
 }
 
 fn obstacles(ui: &mut Ui, scene: &Scene) -> Option<Command> {

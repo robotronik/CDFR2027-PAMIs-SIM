@@ -43,7 +43,7 @@ impl Mode {
         }
     }
 
-    // In a match, the Brain only knows where the stones start (its TODO: the opponents, what moved)
+    // Free drive plans on it. In a match, only drawn until a PAMI knows better: where the stones start
     pub fn known_grid(self, obstacles: &[Obstacle]) -> Vec<u8> {
         match self {
             Self::FreeDrive(_) => make_grid(obstacles),

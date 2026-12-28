@@ -29,11 +29,13 @@ fn compile_brain(components: &Path) {
     ]
     .map(|directory| components.join(directory));
     let scan = components.join("lidar/src/scan.cpp");
+    let mast = components.join("mastLink/src/protocol.cpp");
     let logic = components.join("logic/src");
     println!("cargo::rerun-if-changed=src/firmware/brain.cpp");
     println!("cargo::rerun-if-changed=src/firmware/protocol.cpp");
     println!("cargo::rerun-if-changed={}", logic.display());
     println!("cargo::rerun-if-changed={}", scan.display());
+    println!("cargo::rerun-if-changed={}", mast.display());
     for include in &includes {
         println!("cargo::rerun-if-changed={}", include.display());
     }
@@ -44,6 +46,7 @@ fn compile_brain(components: &Path) {
         .file("src/firmware/brain.cpp")
         .file("src/firmware/protocol.cpp")
         .file(scan)
+        .file(mast)
         .files(logic_sources(&logic))
         // The empty phases of the roles don't use their parameter
         .flag_if_supported("-Wno-unused-parameter")

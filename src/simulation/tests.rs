@@ -1,6 +1,9 @@
 use super::*;
-use crate::firmware::{Obstacle, RobotPose};
-use crate::game::{ATTACK_START_S, BLUE_STABLES, MATCH_S, PAMI_RADIUS, YELLOW_MOATS};
+use crate::firmware::{Obstacle, RobotPose, TABLE};
+use crate::game::{
+    ATTACK_START_S, BLUE_STABLES, MAIN_ROBOT_RADIUS, MATCH_S, PAMI_RADIUS, START_SLOTS,
+    YELLOW_MOATS,
+};
 
 const ALL: Players = [true; 4];
 
@@ -165,13 +168,145 @@ fn the_lidar_stops_a_pami_in_both_modes_and_nothing_does_without_it() {
         for uses_lidar in [false, true] {
             let mut world = if is_match { new_match(ALL) } else { World::new() };
             world.execute(Command::UseLidar(uses_lidar));
+            // With it, the stones aren't obstacles, and little else is in sight
+            world.execute(Command::UseMast(false));
             world.advance(ticks(5.0));
             let robot = &world.history().now().robots[0];
             assert_eq!(!robot.seen.is_empty(), uses_lidar);
-            if !is_match {
-                assert_eq!(robot.is_emergency_stop, uses_lidar);
-                assert_eq!(current_drive(&world).arrival_s.is_some(), !uses_lidar);
+        }
+    }
+}
+
+// Where the default free drive starts, a PAMI that stands in the way of its first move
+// aside: from the line of the move to its centre
+fn drive_at_an_opponent(uses_lidar: bool, uses_mast: bool, aside: f32) -> World {
+    let mut world = World::new();
+    world.execute(Command::UseLidar(uses_lidar));
+    world.execute(Command::UseMast(uses_mast));
+    world.execute(Command::UsePathfinding(false));
+    let goal = world.history().now().robots[0].pose;
+    let goal = RobotPose { x: 0.0, ..goal };
+    world.execute(Command::SendGoal(goal));
+    let mut obstacles = TABLE.quarries.to_vec();
+    obstacles.push(Obstacle::robot(400.0, goal.y - aside, PAMI_RADIUS));
+    world.execute(Command::SetObstacles(obstacles));
+    world.advance(ticks(5.0));
+    world
+}
+
+#[test]
+fn an_opposing_pami_in_its_lane_stops_it_with_or_without_the_mast() {
+    for uses_mast in [false, true] {
+        let world = drive_at_an_opponent(true, uses_mast, 100.0);
+        let robot = &world.history().now().robots[0];
+        assert!(robot.is_emergency_stop && robot.clearance_mm > 0.0, "mast {uses_mast}");
+        let taken_for_opponents =
+            robot.opponents.iter().any(|o| (o.center.x - 400.0).abs() < 100.0);
+        assert!(taken_for_opponents, "mast {uses_mast}");
+    }
+}
+
+#[test]
+fn one_beside_the_lane_lets_it_pass_after_a_while() {
+    let world = drive_at_an_opponent(true, true, 300.0);
+    assert!(current_drive(&world).arrival_s.is_some());
+}
+
+#[test]
+fn a_parked_opponent_on_the_route_holds_it_1_s_then_it_goes_around() {
+    let mut world = World::new();
+    let start = world.history().now().robots[0].pose;
+    let goal = YELLOW_MOATS[2].center();
+    let mut obstacles = TABLE.quarries.to_vec();
+    let (x, y) = ((start.x + goal.x) / 2.0, (start.y + goal.y) / 2.0);
+    obstacles.push(Obstacle::robot(x, y, PAMI_RADIUS));
+    world.execute(Command::SetObstacles(obstacles));
+    world.advance(ticks(10.0));
+    let drive = current_drive(&world);
+    let snapshots = world.history().move_of(world.history().now());
+    let stopped = snapshots.iter().filter(|s| s.robots[0].is_emergency_stop).count();
+    let stopped_s = stopped as f32 * TICK_S;
+    println!("parked: stopped {stopped_s} s, arrival {:?}", drive.arrival_s);
+    assert!((0.9..2.0).contains(&stopped_s), "stopped {stopped_s} s");
+    assert!(drive.arrival_s.is_some() && drive.clearance_mm > 0.0);
+}
+
+#[test]
+fn without_lidar_data_it_does_not_move() {
+    let world = drive_at_an_opponent(false, true, 300.0);
+    let robot = &world.history().now().robots[0];
+    assert!(robot.is_emergency_stop && current_drive(&world).travel_mm == 0.0);
+}
+
+// The 4 PAMIs, from their stables to the moats at 85 s, with a main robot in the middle
+fn attack(uses_mast: bool) -> World {
+    let mut world = new_match(ALL);
+    world.execute(Command::UseMast(uses_mast));
+    let mut obstacles = TABLE.quarries.to_vec();
+    obstacles.push(Obstacle::robot(0.0, 300.0, MAIN_ROBOT_RADIUS));
+    world.execute(Command::SetObstacles(obstacles));
+    world.execute(Command::SkipToAttack);
+    world.advance(ticks(1.0));
+    let starts = &world.history().now().robots;
+    assert!(starts.iter().zip(START_SLOTS).all(|(robot, slot)| robot.pose == slot), "left early");
+    // The roles have no goal yet: the mouse's driver gives them one. The inner PAMI of each stable
+    // goes furthest
+    let [top, middle, bottom] = YELLOW_MOATS;
+    let fourth = RobotPose { x: 700.0, y: -300.0, theta: 0.0 };
+    let goals = [top.center(), middle.center(), bottom.center(), fourth];
+    for (robot, goal) in [1, 0, 2, 3].into_iter().zip(goals) {
+        world.send_pami(robot, goal);
+    }
+    world.advance(ticks(MATCH_S));
+    world
+}
+
+// Without the mast they set off but never arrive: the lidar takes the stones for opponents, and their
+// discs close the paths
+#[test]
+fn the_4_pamis_attack_without_hitting_anything_with_the_mast_or_without() {
+    for uses_mast in [true, false] {
+        let world = attack(uses_mast);
+        for index in 0..4 {
+            let drive = Drive::measure(world.history().move_of(world.history().now()), index);
+            let robot = &world.history().now().robots[index];
+            let label = format!("mast {uses_mast}, PAMI {}", robot.id);
+            println!(
+                "{label}: {:.0} mm clear, {:.0} mm travel",
+                drive.clearance_mm, drive.travel_mm
+            );
+            assert!(robot.is_in_play(), "{label} removed");
+            assert!(drive.clearance_mm > 0.0, "{label} hits something");
+            assert!(drive.travel_mm > 100.0, "{label} never sets off");
+            if uses_mast {
+                assert!(!BLUE_STABLES.iter().any(|s| s.contains_part_of(robot.pose)), "{label}");
+                assert!(drive.arrival_s.is_some(), "{label} never arrives");
             }
         }
     }
+}
+
+#[test]
+fn once_the_mast_is_silent_the_paths_still_avoid_the_last_stones_it_gave() {
+    let mut world = new_match(ALL);
+    // A pile moved to the middle of an empty part of the table
+    let mut obstacles = TABLE.quarries.to_vec();
+    obstacles[0] = Obstacle::stones(0.0, -1000.0);
+    world.execute(Command::SetObstacles(obstacles));
+    world.advance(ticks(1.0));
+    world.execute(Command::UseMast(false));
+    world.advance(ticks(2.0));
+    let grid = world.history().now().robots[0].known_grid.clone().expect("it has planned");
+    let tile = TABLE.half_width * 2.0 / TABLE.lines as f32;
+    let line = (TABLE.half_width / tile) as usize;
+    let column = ((TABLE.half_length - 1000.0) / tile) as usize;
+    assert_eq!(grid[line * TABLE.columns + column], TABLE.blocked);
+}
+
+#[test]
+fn a_match_with_noise_plays_the_same_way_every_time() {
+    let poses = |world: &World| -> Vec<_> {
+        world.history().now().robots.iter().map(|robot| robot.pose).collect()
+    };
+    assert_eq!(poses(&attack(true)), poses(&attack(true)));
 }

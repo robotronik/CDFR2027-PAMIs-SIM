@@ -1,7 +1,9 @@
 // The table, the PAMIs on it and the time. The window sends it commands and draws its snapshots
 
 use super::history::{History, Snapshot};
+use super::mast_image::MastImage;
 use super::mode::{FreeDrive, Mode, Players};
+use super::noise::Noise;
 use super::referee;
 use super::robot::{Robot, Surroundings};
 use crate::firmware::{CONTROL_PERIOD, ControlParams, Obstacle, RobotPose, TABLE};
@@ -17,6 +19,10 @@ const MATCH_TICKS: usize = MATCH_S as usize * TICKS_PER_S;
 const ATTACK_START_TICK: usize = ATTACK_START_S as usize * TICKS_PER_S;
 // The time stops once nothing has moved for this long
 const SETTLED_TICKS: usize = 2 * TICKS_PER_S;
+// A PAMI asks the mast every 100 ms, and what it gets is 150 ms old
+pub const MAST_TICKS: usize = 100 / TICK_MS;
+const MAST_DELAY_S: f32 = 0.15;
+const MAST_SEED: u64 = 1;
 
 pub enum Command {
     SendGoal(RobotPose),
@@ -25,6 +31,8 @@ pub enum Command {
     SetGains(ControlParams),
     UsePathfinding(bool),
     UseLidar(bool),
+    // For the simulated PAMIs
+    UseMast(bool),
     DriveFreely,
     // From 0 s
     StartDrive(FreeDrive),
@@ -40,6 +48,7 @@ struct Settings {
     gains: ControlParams,
     uses_pathfinding: bool,
     uses_lidar: bool,
+    uses_mast: bool,
 }
 
 pub struct World {
@@ -47,6 +56,9 @@ pub struct World {
     settings: Settings,
     robots: Vec<Robot>,
     grid: Rc<[u8]>,
+    // The last one the mast took, sent to the PAMIs while it is on
+    mast_image: MastImage,
+    mast_noise: Noise,
     tick: usize,
     move_start_tick: usize,
     last_change_tick: usize,
@@ -59,8 +71,8 @@ impl World {
             obstacles: TABLE.quarries.into(),
             gains: ControlParams::DEFAULT,
             uses_pathfinding: true,
-            // Until the Brain can tell the stones from an opponent, it would stop in front of them
-            uses_lidar: false,
+            uses_lidar: true,
+            uses_mast: true,
         };
         Self::begin(Mode::across_the_table(), settings)
     }
@@ -71,6 +83,8 @@ impl World {
             grid: mode.known_grid(&settings.obstacles).into(),
             mode,
             settings,
+            mast_image: MastImage::default(),
+            mast_noise: Noise::new(MAST_SEED),
             tick: 0,
             move_start_tick: 0,
             last_change_tick: 0,
@@ -100,6 +114,10 @@ impl World {
         self.settings.uses_lidar
     }
 
+    pub fn uses_mast(&self) -> bool {
+        self.settings.uses_mast
+    }
+
     pub fn history(&self) -> &History {
         &self.history
     }
@@ -127,6 +145,7 @@ impl World {
             }
             Command::UsePathfinding(is_used) => self.settings.uses_pathfinding = is_used,
             Command::UseLidar(is_used) => self.settings.uses_lidar = is_used,
+            Command::UseMast(is_used) => self.settings.uses_mast = is_used,
             Command::DriveFreely => self.begin_again(Mode::across_the_table()),
             Command::StartDrive(drive) => self.begin_again(Mode::FreeDrive(drive)),
             Command::StartMatch(players) => self.begin_again(Mode::Match(players)),
@@ -162,6 +181,13 @@ impl World {
         }
     }
 
+    // In a match too: stands for a role, that gives no goal yet
+    #[cfg(test)]
+    pub fn send_pami(&mut self, robot: usize, goal: RobotPose) {
+        self.robots[robot].send_to(goal);
+        self.move_start_tick = self.tick;
+    }
+
     pub fn advance(&mut self, ticks: usize) {
         for _ in 0..ticks {
             if self.is_settled() {
@@ -171,16 +197,33 @@ impl World {
         }
     }
 
+    fn take_mast_image(&mut self) {
+        let then = self.history.at(self.time_s() - MAST_DELAY_S);
+        let image = MastImage::of(then, self.is_match());
+        self.mast_image = image.with_noise(&mut self.mast_noise);
+    }
+
     fn advance_one_tick(&mut self) {
+        if self.tick.is_multiple_of(MAST_TICKS) {
+            self.take_mast_image();
+        }
         let around: Vec<_> =
             (0..self.robots.len()).map(|robot| self.things_around(robot)).collect();
-        // In a match, the Brain doesn't know what moved or where the opponents are (its TODO)
+        // In a match, each PAMI plans with what it knows
         let grid = (!self.is_match()).then_some(&*self.grid);
         let (tick, uses_pathfinding) = (self.tick, self.uses_pathfinding());
         let uses_lidar = self.settings.uses_lidar;
+        let mast = self.settings.uses_mast.then_some(&self.mast_image);
         for (robot, obstacles) in self.robots.iter_mut().zip(&around) {
             if robot.state.is_in_play() {
-                robot.tick(&Surroundings { tick, grid, uses_pathfinding, uses_lidar, obstacles });
+                robot.tick(&Surroundings {
+                    tick,
+                    grid,
+                    uses_pathfinding,
+                    uses_lidar,
+                    obstacles,
+                    mast,
+                });
             }
         }
         self.tick += 1;

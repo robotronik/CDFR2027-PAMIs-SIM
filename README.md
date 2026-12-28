@@ -10,7 +10,7 @@ Simulator for the CDFR2027 SIMAs (PAMIs in French), written in Rust with [egui](
 
 It shows what the PAMIs do on the 2027 table, without the robots, with the real code of the boards:
 
-- the pathfinding, the match logic and the lidar's object finder of the
+- the pathfinding, the match logic, the lidar's object finder and the mast messages of the
   [Brain](https://github.com/robotronik/CDFR2027-PAMIs-CODE-Brain)
 - the control law of the [Control](https://github.com/robotronik/CDFR2027-PAMIs-CODE-Control)
 
@@ -19,12 +19,12 @@ It shows what the PAMIs do on the 2027 table, without the robots, with the real 
 You need stable Rust and a C++20 compiler. No ESP toolchain, no board. Clone the three repos side by side:
 
 ```sh
-git clone -b feat/mastLink https://github.com/robotronik/CDFR2027-PAMIs-CODE-Brain
+git clone -b feat/fusion https://github.com/robotronik/CDFR2027-PAMIs-CODE-Brain
 git clone https://github.com/robotronik/CDFR2027-PAMIs-CODE-Control
 git clone https://github.com/robotronik/CDFR2027-PAMIs-SIM
 ```
 
-The Brain has to be on `feat/mastLink` until that branch is merged.
+The Brain has to be on `feat/fusion` until that branch is merged.
 
 If the firmware repos are elsewhere, set `BRAIN_DIR` and `CONTROL_DIR` to their paths.
 
@@ -48,8 +48,8 @@ To try a role, write it in the Brain (`Attacker.cpp`, `Defender.cpp`), then `car
 - A clock read in a role is the PC's, not the simulated one.
 - `waiting()` runs once, just before the start signal.
 
-In a match the simulated PAMI only knows what the real one does today: where the stones *start*. It
-doesn't drive around the opponents, and only stops in front of them with the [lidar](#lidar) on.
+In a match a simulated PAMI only knows what the real one would: what the [mast](#simulated-mast) tells it and
+what its [lidar](#lidar) sees.
 
 ### Score
 
@@ -67,16 +67,31 @@ Not simulated: attacking an opposing PAMI, the balls, and everything the main ro
 
 ## Lidar
 
-A switch in the Table tab, for both modes. Off at first.
+A switch in the Table tab, for both modes. On at first.
 
-- **On**: 500 rays, 10 times per second, given to the Brain's real `scan.cpp`. The PAMI stops 300 mm from the side of what
-  is found ahead, with the Brain's real emergency stop. The yellow squares are what the PAMI you follow sees.
-- **Off**: it sees nothing, so nothing stops it.
+- **On**: 500 rays, 10 times per second, given to the Brain's real `scan.cpp`, in the order of its lidar task:
+  without the stones of the mast, what is left are the obstacles (yellow squares); without its robots too, the
+  opposing PAMIs (blue squares). With the Brain's real emergency stop, the PAMI stops 300 mm
+  from the side of an obstacle ahead. After 1 s, it takes it for parked and only stops for what is in the lane it
+  is about to drive through. The squares are what the PAMI you follow sees.
+- **Off**: like the real one without lidar data, it doesn't move.
 
-The Brain can't tell the stones from an opponent yet: with the lidar on, **a PAMI also stops in front of the stones, as
-the real one would**.
+The distances are off by 10 mm (standard deviation, 30 at most). No missed points, and the lidar is at the centre
+of the PAMI (its mount offsets aren't measured yet). The PAMI's own pose is exact.
 
-No noise, no missed points, and the lidar is at the centre of the PAMI (its mount offsets aren't measured yet).
+## Simulated mast
+
+A switch in the Table tab, on at first. Every 100 ms, the simulated PAMIs get where the stones, the opposing main
+robot and the other PAMIs were 150 ms before, the stones and main robot 9 mm off (standard deviation). Never the
+opposing PAMIs: they have no tag. The noise, like the lidar's, comes from a fixed seed, so a match plays the same
+way every time.
+
+In a match, their paths avoid what they know this way, and the cost grid drawn is the one of the PAMI you follow.
+In free drive, the path is planned on the exact table.
+
+**Off**: they hear nothing more, but still start the match. After 500 ms, the lidar takes the stones for obstacles
+and opposing PAMIs, so a PAMI often stops in front of them, or finds no path. Paths still avoid the last stones the
+mast gave, or where they start if it never gave any.
 
 ## A real PAMI on the simulated table
 
@@ -95,6 +110,7 @@ Limits:
 - The team is always blue.
 - After the start, the robot runs on its own clock: pausing or skipping to 85 s doesn't move it.
 - The opposing PAMIs aren't sent: they have no tag, the real mast can't see them.
+- A real PAMI gets the table as it is: no noise, no delay.
 - A real PAMI isn't part of the simulated world: nothing hits it, and it isn't in the timeline.
 
 ## The window
@@ -104,7 +120,7 @@ match, click a PAMI to follow it.
 
 | Tab | Content |
 |-----|---------|
-| Table | start and target (a change starts the drive again from 0 s), lidar, reset or remove the obstacles, what is drawn, light or dark |
+| Table | start and target (a change starts the drive again from 0 s), lidar and mast, reset or remove the obstacles, what is drawn, light or dark |
 | Match | mode, mast, time, score, players |
 | Pathfinding | on or off, how the current move goes, speed, path points |
 | Control loop | gains, errors and wheel commands |
@@ -132,7 +148,7 @@ Only what is known: a 7.4 V battery, 280 rpm at 6 V motors, 60 mm wheels at 67.2
 speed in 0.2 s. That time is an estimate (0.13 to 0.29 s from the parts), so use the simulator to see how the PAMI
 behaves and tune the gains on the real one.
 
-Not simulated: friction, slip, sensor errors, and collisions (a PAMI drives through things, and is shown as
+Not simulated: friction, slip, odometry errors, and collisions (a PAMI drives through things, and is shown as
 *touching*). Opponents don't move by themselves.
 
 ## Credits

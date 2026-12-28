@@ -2,7 +2,7 @@
 
 use super::camera::View;
 use super::mouse::{Ghost, center_of, position};
-use crate::firmware::{FULL_DUTY, Obstacle, RobotPose, TABLE, WHEEL_ANGLES};
+use crate::firmware::{FULL_DUTY, Obstacle, RobotPose, Square, TABLE, WHEEL_ANGLES};
 use crate::game::{BLUE_STABLES, PAMI_RADIUS, YELLOW_MOATS};
 use crate::simulation::RobotState;
 use crate::ui::scene::Scene;
@@ -187,12 +187,17 @@ impl TablePainter {
         self.label(at, &id.to_string(), self.robot_radius(), DARK);
     }
 
-    // Where it knows there is something
+    // Where it knows there is something, and what it takes for an opposing PAMI
     pub fn seen(&self, robot: &RobotState) {
-        for square in &robot.seen {
+        self.squares(&robot.seen, theme::WARNING);
+        self.squares(&robot.opponents, theme::OPPONENT);
+    }
+
+    fn squares(&self, squares: &[Square], color: Color32) {
+        for square in squares {
             let half = square.length / 2.0;
             let rect = self.view.rect(pos2(square.center.x, square.center.y), half, half);
-            let outline = Stroke::new(OUTLINE_WIDTH, theme::WARNING);
+            let outline = Stroke::new(OUTLINE_WIDTH, color);
             self.rect_stroke(rect, 0.0, outline, StrokeKind::Middle);
         }
     }

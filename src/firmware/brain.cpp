@@ -11,6 +11,7 @@
 #include "logic/Defender.hpp"
 #include "logic/identity.hpp"
 #include "logic/match.hpp"
+#include "mastLink/protocol.hpp"
 
 struct Table {
     size_t lines;
@@ -28,51 +29,126 @@ extern "C" Table brainTable() {
             TABLE_HALF_WIDTH, TABLE_HALF_LENGTH, ROBOT_RADIUS, BLOCKED};
 }
 
-// createGrid, with these objects instead of the quarries. costs: lines * columns
+// fillGrid, but with the simulator's own objects: the perfect grid of free drive. costs: lines * columns
 extern "C" void brainMakeGrid(const Box* objects, size_t count, uint8_t* costs) {
-    Grid grid = {};
-    for (const Box& border : BORDERS) {
-        addObjectToGrid(grid, border);
-    }
+    Grid grid = createBorders();
     for (size_t i = 0; i < count; i++) {
         addObjectToGrid(grid, objects[i]);
     }
     std::memcpy(costs, &grid, sizeof(grid));
 }
 
-// costs: from brainMakeGrid, or nullptr for what the robot knows of the table.
-// Writes up to maxPoints and returns how many. 0: no path
-extern "C" size_t brainPlanPath(const uint8_t* costs, const Pose* pose, const Pose* goal, Pose* points,
-                                size_t maxPoints) {
-    std::vector<Pose> path;
-    if (costs == nullptr) {
-        path = planPath(*pose, *goal);
-    } else {
-        static Grid grid;
-        std::memcpy(&grid, costs, sizeof(grid));
-        path = computePath(grid, *pose, *goal);
+// What the mast last told this PAMI, in a table of its own. message: nullptr if it was never heard.
+// The table is made for each call: MAX_AGE runs on the PC's clock, not on the simulated one
+static void hearMast(const TableMessage* message, TableState& table) {
+    if (message != nullptr) {
+        publishTable(*message, table);
     }
+}
+
+// What pathfinding.cpp gives planPath
+struct Known {
+    std::vector<Stone> stones;
+    std::vector<Square> robots;
+};
+
+static Known knownObjects(const TableMessage* message, const Square* opponents, size_t opponentCount) {
+    TableState table;
+    hearMast(message, table);
+    Known known;
+    table.stones.get(&known.stones);
+    known.robots = robotsFromMast(table);
+    known.robots.insert(known.robots.end(), opponents, opponents + opponentCount);
+    return known;
+}
+
+// The grid planPath plans on with what this PAMI knows, to draw it
+extern "C" void brainKnownGrid(const TableMessage* message, const Square* opponents, size_t opponentCount,
+                               uint8_t* costs) {
+    Known known = knownObjects(message, opponents, opponentCount);
+    Grid grid;
+    fillGrid(grid, known.stones, known.robots);
+    std::memcpy(costs, &grid, sizeof(grid));
+}
+
+static size_t writePoses(const std::vector<Pose>& path, Pose* points, size_t maxPoints) {
     size_t count = std::min(path.size(), maxPoints);
     std::copy_n(path.begin(), count, points);
     return count;
+}
+
+// With what this PAMI knows. Writes up to maxPoints and returns how many. 0: no path
+extern "C" size_t brainPlanPath(const TableMessage* message, const Square* opponents, size_t opponentCount,
+                                const Pose* pose, const Pose* goal, Pose* points, size_t maxPoints) {
+    Known known = knownObjects(message, opponents, opponentCount);
+    return writePoses(planPath(*pose, *goal, known.stones, known.robots), points, maxPoints);
+}
+
+// On a grid from brainMakeGrid instead
+extern "C" size_t brainPlanPathOnGrid(const uint8_t* costs, const Pose* pose, const Pose* goal, Pose* points,
+                                      size_t maxPoints) {
+    static Grid grid;
+    std::memcpy(&grid, costs, sizeof(grid));
+    return writePoses(computePath(grid, *pose, *goal), points, maxPoints);
 }
 
 extern "C" Point brainLidarToTable(float degrees, float distance, const Pose* pose) {
     return toTable({degrees, distance, false}, *pose);
 }
 
-// Writes up to maxObjects and returns how many
-extern "C" size_t brainFindObjects(const Point* rotation, size_t count, const Point* lidar, Square* objects,
-                                   size_t maxObjects) {
-    std::vector<Square> found = findObjects({rotation, rotation + count}, *lidar);
-    size_t foundCount = std::min(found.size(), maxObjects);
-    std::copy_n(found.begin(), foundCount, objects);
-    return foundCount;
+static size_t writeSquares(const std::vector<Square>& found, Square* objects, size_t maxObjects) {
+    size_t count = std::min(found.size(), maxObjects);
+    std::copy_n(found.begin(), count, objects);
+    return count;
 }
 
-// seen: the objects around
-extern "C" bool brainMustStop(const Pose* pose, const Pose* target, const Square* seen, size_t seenCount) {
-    return mustStop(*pose, *target, {seen, seen + seenCount}, STOP_DISTANCE_MM);
+struct ObjectCounts {
+    size_t obstacles;
+    size_t opponents;
+};
+
+// Follows publishObjects of lidarTask.cpp, that can't be compiled here: keep them in step
+extern "C" ObjectCounts brainPublishObjects(const Point* rotation, size_t count, const Point* lidar,
+                                            const TableMessage* message, Square* obstacles, Square* opponents,
+                                            size_t maxObjects) {
+    TableState table;
+    hearMast(message, table);
+    std::vector<Point> copy(rotation, rotation + count);
+    std::span<Point> points = copy;
+
+    std::vector<Stone> stones;
+    table.stones.get(&stones, MAX_AGE);
+    points = dropStones(points, stones);
+    size_t obstacleCount = writeSquares(findObjects(points, *lidar), obstacles, maxObjects);
+
+    points = dropRobots(points, robotsFromMast(table));
+    size_t opponentCount = writeSquares(findObjects(points, *lidar), opponents, maxObjects);
+    return {obstacleCount, opponentCount};
+}
+
+// The constants of LogicTask.cpp
+static constexpr int LOGIC_PERIOD_MS = 20;
+static constexpr int PARKED_CYCLES = 1000 / LOGIC_PERIOD_MS;
+
+// Follows LogicTask::applyEmergencyStop: keep them in step. target: nullptr for a move that is a stop.
+// seen: the obstacles, nullptr without lidar data. True: the PAMI must not move
+extern "C" bool brainEmergencyStop(const Pose* pose, const Pose* target, const Square* seen, size_t seenCount,
+                                   int* closeCycles) {
+    if (target == nullptr) {
+        *closeCycles = std::max(*closeCycles - 1, 0);
+        return false;
+    }
+    if (seen == nullptr) {
+        return true;
+    }
+    std::vector<Square> obstacles(seen, seen + seenCount);
+    if (!mustStop(*pose, *target, obstacles, STOP_DISTANCE_MM)) {
+        *closeCycles = std::max(*closeCycles - 1, 0);
+        return false;
+    }
+    *closeCycles = std::min(*closeCycles + 1, PARKED_CYCLES);
+    bool isParked = *closeCycles == PARKED_CYCLES;
+    return !isParked || isLaneBlocked(*pose, *target, obstacles, STOP_DISTANCE_MM);
 }
 
 struct Player {

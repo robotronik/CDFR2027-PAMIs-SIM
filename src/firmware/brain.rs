@@ -4,11 +4,9 @@ use super::control::RobotPose;
 use std::ffi::{CStr, c_char};
 use std::ptr::{self, NonNull};
 use std::slice;
-use std::sync::{LazyLock, Mutex};
+use std::sync::LazyLock;
 
 pub const PLAYER_COUNT: usize = 4;
-const MAX_POINTS: usize = 64;
-const MAX_OBJECTS: usize = 64;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -32,7 +30,7 @@ pub struct Square {
     pub length: f32,
 }
 
-// The C++ Box: aligned with the table, in mm, rounded by its radius. Its methods are in game/table.rs
+// The C++ Box, in mm, rounded by its radius. Its methods are in game/table.rs
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Obstacle {
@@ -41,6 +39,8 @@ pub struct Obstacle {
     pub half_width: f32,
     pub half_length: f32,
     pub radius: f32,
+    // Always 0 here: a pile is turned by swapping its halves
+    pub theta: f32,
 }
 
 #[repr(C)]
@@ -70,17 +70,10 @@ struct RawLogic {
 unsafe extern "C" {
     safe fn brainTable() -> RawTable;
     fn brainMakeGrid(objects: *const Obstacle, count: usize, costs: *mut u8);
-    fn brainPlanPath(
-        costs: *const u8, pose: *const Pose, goal: *const Pose, points: *mut Pose,
-        max_points: usize,
-    ) -> usize;
     fn brainLidarToTable(degrees: f32, distance: f32, pose: *const Pose) -> Point;
-    fn brainFindObjects(
-        rotation: *const Point, count: usize, lidar: *const Point, objects: *mut Square,
-        max_objects: usize,
-    ) -> usize;
-    fn brainMustStop(
+    fn brainEmergencyStop(
         pose: *const Pose, target: *const Pose, seen: *const Square, seen_count: usize,
+        close_cycles: *mut i32,
     ) -> bool;
     fn brainPlayer(index: usize) -> RawPlayer;
     safe fn brainPhaseName(elapsed_ms: i64) -> *const c_char;
@@ -144,42 +137,22 @@ pub fn make_grid(obstacles: &[Obstacle]) -> Vec<u8> {
     costs
 }
 
-// grid: from make_grid, or None for what the robot knows of the table. Empty when there is no path
-pub fn plan_path(grid: Option<&[u8]>, pose: RobotPose, goal: RobotPose) -> Vec<RobotPose> {
-    assert!(grid.is_none_or(|costs| costs.len() == TABLE.lines * TABLE.columns));
-    let costs = grid.map_or(ptr::null(), <[u8]>::as_ptr);
-    let mut points = [Pose::default(); MAX_POINTS];
-    // The C++ works in static arrays: one call at a time
-    static LOCK: Mutex<()> = Mutex::new(());
-    let _guard = LOCK.lock().unwrap();
-    // SAFETY: costs is null or a whole grid, and at most MAX_POINTS poses are written
-    let count = unsafe {
-        brainPlanPath(costs, &pose.into(), &goal.into(), points.as_mut_ptr(), MAX_POINTS)
-    };
-    points[..count].iter().map(|&point| point.into()).collect()
-}
-
 // degrees: clockwise from the front of the PAMI, as the lidar measures them
 pub fn lidar_to_table(degrees: f32, distance: f32, pose: RobotPose) -> Point {
     // SAFETY: only reads the pose
     unsafe { brainLidarToTable(degrees, distance, &pose.into()) }
 }
 
-pub fn find_objects(rotation: &[Point], lidar: Point) -> Vec<Square> {
-    let mut objects = vec![Square::default(); MAX_OBJECTS];
-    // SAFETY: reads the whole rotation and writes at most MAX_OBJECTS squares
-    let count = unsafe {
-        let points = objects.as_mut_ptr();
-        brainFindObjects(rotation.as_ptr(), rotation.len(), &lidar, points, MAX_OBJECTS)
-    };
-    objects.truncate(count);
-    objects
-}
-
-// The emergency stop. seen: the objects around
-pub fn must_stop(pose: RobotPose, target: RobotPose, seen: &[Square]) -> bool {
-    // SAFETY: only reads the poses and the squares
-    unsafe { brainMustStop(&pose.into(), &target.into(), seen.as_ptr(), seen.len()) }
+// target: None for a move that is a stop. seen: the obstacles, None without lidar data. close_cycles: kept from
+// one call to the next
+pub fn emergency_stop(
+    pose: RobotPose, target: Option<RobotPose>, seen: Option<&[Square]>, close_cycles: &mut i32,
+) -> bool {
+    let (seen, count) = seen.map_or((ptr::null(), 0), |seen| (seen.as_ptr(), seen.len()));
+    let target = target.map(Pose::from);
+    let target = target.as_ref().map_or(ptr::null(), ptr::from_ref);
+    // SAFETY: reads the poses and the squares, and writes the counter
+    unsafe { brainEmergencyStop(&pose.into(), target, seen, count, close_cycles) }
 }
 
 // One line of PAMI_CONFIGS

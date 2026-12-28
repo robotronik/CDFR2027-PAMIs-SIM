@@ -67,7 +67,10 @@ impl App {
     fn execute(&mut self, command: Command) {
         match command {
             // Paused, the table can still be set up and the gains changed
-            Command::SetObstacles(_) | Command::SetGains(_) | Command::UseLidar(_) => {
+            Command::SetObstacles(_)
+            | Command::SetGains(_)
+            | Command::UseLidar(_)
+            | Command::UseMast(_) => {
                 self.playback.go_to_now();
             }
             _ => self.playback.play(),

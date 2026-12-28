@@ -107,7 +107,8 @@ impl TableView {
             painter.zones();
         }
         if self.layers.grid {
-            self.background.draw_grid(painter, &scene.shown.grid);
+            let known = scene.robot().known_grid.as_ref();
+            self.background.draw_grid(painter, known.unwrap_or(&scene.shown.grid));
         }
         scene.shown.obstacles.iter().for_each(|obstacle| painter.obstacle(obstacle));
         for index in 0..scene.shown.robots.len() {

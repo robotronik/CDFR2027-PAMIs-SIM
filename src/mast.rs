@@ -4,7 +4,7 @@
 mod message;
 mod table;
 
-use crate::firmware::{PROTOCOL, RobotPose};
+use crate::firmware::{PLAYER_COUNT, PROTOCOL, RobotPose};
 use crate::simulation::World;
 use std::io;
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
@@ -18,7 +18,7 @@ use table::Table;
 const STOP_CHECK: Duration = Duration::from_millis(100);
 // More than any report: a longer datagram is cut there, and still has the wrong size
 const BUFFER_BYTES: usize = 64;
-const PAMI_IDS: usize = 4;
+const PAMI_IDS: usize = PLAYER_COUNT;
 
 // What a real PAMI last said
 #[derive(Clone, Copy)]

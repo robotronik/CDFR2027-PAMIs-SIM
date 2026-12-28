@@ -2,10 +2,14 @@
 
 use super::body::Body;
 use super::lidar;
-use super::world::TICK_MS;
+use super::mast_image::MastImage;
+use super::noise::Noise;
+use super::world::{MAST_TICKS, TICK_MS};
 use crate::firmware::{
-    self, CONTROL_PERIOD, ControlLoop, ControlParams, Logic, Obstacle, RobotPose, RobotVel, Square,
+    self, CONTROL_PERIOD, ControlLoop, ControlParams, Logic, Objects, Obstacle, PROTOCOL,
+    RobotPose, RobotVel, Square, TableMessage,
 };
+use std::rc::Rc;
 
 // Periods of the Brain's tasks, and one rotation of the lidar
 const LOGIC_TICKS: usize = 20 / TICK_MS;
@@ -17,6 +21,9 @@ const PLAN_LATENCY_TICKS: usize = 60 / TICK_MS;
 const MOVING_MM_S: f32 = 5.0;
 const MOVING_RAD_S: f32 = 0.05;
 
+// Its lidar noise, one sequence per PAMI
+const NOISE_SEED: u64 = 2027;
+
 // Who picks the goal
 pub enum Driver {
     Mouse(RobotPose),
@@ -25,12 +32,14 @@ pub enum Driver {
 
 pub struct Surroundings<'a> {
     pub tick: usize,
-    // None: only what the robot knows of the table
+    // The perfect grid of free drive. None: only what the robot knows of the table
     pub grid: Option<&'a [u8]>,
     pub uses_pathfinding: bool,
     pub uses_lidar: bool,
     // The other robots too
     pub obstacles: &'a [Obstacle],
+    // What the mast tells them. None: it is silent
+    pub mast: Option<&'a MastImage>,
 }
 
 #[derive(Clone)]
@@ -45,8 +54,14 @@ pub struct RobotState {
     // What the control law drives to. None: stopped
     pub target: Option<RobotPose>,
     pub commands: [i16; 3],
-    // What its lidar finds, nothing without it
+    // What its lidar takes for an obstacle, nothing without it
     pub seen: Vec<Square>,
+    // A rotation was published: without one, it doesn't move
+    pub has_lidar_data: bool,
+    // Of those, the ones it takes for opposing PAMIs
+    pub opponents: Vec<Square>,
+    // What it plans on, from what it knows. None: the snapshot's grid
+    pub known_grid: Option<Rc<[u8]>>,
     // From its edge to the closest obstacle or robot: negative when they touch, infinite without one
     pub clearance_mm: f32,
     pub is_emergency_stop: bool,
@@ -66,6 +81,9 @@ impl RobotState {
             target: None,
             commands: [0; 3],
             seen: vec![],
+            has_lidar_data: false,
+            opponents: vec![],
+            known_grid: None,
             clearance_mm: f32::INFINITY,
             is_emergency_stop: false,
             has_hit_an_opponent: false,
@@ -97,6 +115,11 @@ pub struct Robot {
     body: Body,
     path_on_its_way: Option<Vec<RobotPose>>,
     held_pose: RobotPose,
+    noise: Noise,
+    // Of the emergency stop
+    close_cycles: i32,
+    // The last table from the mast, and when it came
+    heard: Option<(TableMessage, usize)>,
 }
 
 impl Robot {
@@ -110,6 +133,9 @@ impl Robot {
             body: Body::at_rest(start),
             path_on_its_way: None,
             held_pose: start,
+            noise: Noise::new(NOISE_SEED + id as u64),
+            heard: None,
+            close_cycles: 0,
         }
     }
 
@@ -126,6 +152,7 @@ impl Robot {
         self.state = RobotState::at_rest(self.state.id, pose);
         self.body = Body::at_rest(pose);
         self.path_on_its_way = None;
+        self.close_cycles = 0;
         self.set_target(None);
     }
 
@@ -136,6 +163,7 @@ impl Robot {
 
     // One control period
     pub fn tick(&mut self, around: &Surroundings) {
+        self.hear(around);
         // Before the logic, that needs them
         let is_path_arriving = around.tick % PLAN_TICKS == PLAN_LATENCY_TICKS;
         if is_path_arriving && self.path_on_its_way.is_some() {
@@ -153,9 +181,43 @@ impl Robot {
         self.drive();
     }
 
+    fn hear(&mut self, around: &Surroundings) {
+        if let Some(image) = around.mast
+            && around.tick.is_multiple_of(MAST_TICKS)
+        {
+            self.heard = Some((image.message_for(self.state.id as u8), around.tick));
+        }
+    }
+
+    // What the lidar task still takes from the mast: nothing older than the Brain's MAX_AGE
+    fn fresh_message(&self, tick: usize) -> Option<TableMessage> {
+        let is_fresh = |heard: usize| ((tick - heard) * TICK_MS) as u64 <= PROTOCOL.max_age_ms;
+        self.heard.filter(|&(_, heard)| is_fresh(heard)).map(|(message, _)| message)
+    }
+
+    // What the pathfinding takes: once the mast is silent, only the last stones it gave
+    fn planning_message(&self, tick: usize) -> Option<TableMessage> {
+        let stones_only = |(message, _): (TableMessage, usize)| TableMessage {
+            ally_main_robot_count: 0,
+            ally_pami_count: 0,
+            opponent_count: 0,
+            ..message
+        };
+        self.fresh_message(tick).or_else(|| self.heard.map(stones_only))
+    }
+
     fn look(&mut self, around: &Surroundings) {
-        self.state.seen =
-            if around.uses_lidar { lidar::scan(self.state.pose, around.obstacles) } else { vec![] };
+        let Objects { obstacles, opponents } = if around.uses_lidar {
+            let pose = self.state.pose;
+            let rotation = lidar::scan(pose, around.obstacles, &mut self.noise);
+            let lidar = firmware::lidar_to_table(0.0, 0.0, pose);
+            firmware::publish_objects(&rotation, lidar, self.fresh_message(around.tick).as_ref())
+        } else {
+            Objects::default()
+        };
+        self.state.seen = obstacles;
+        self.state.has_lidar_data = around.uses_lidar;
+        self.state.opponents = opponents;
     }
 
     // Follows LogicTask::cycle, that can't be compiled here
@@ -169,7 +231,8 @@ impl Robot {
         let path = self.state.path.as_ref();
         let path = path.filter(|path| path.last() == self.state.goal.as_ref());
         let next = path.and_then(|path| path.first()).copied();
-        let is_blocked = next.is_some_and(|next| firmware::must_stop(pose, next, &self.state.seen));
+        let seen = self.state.has_lidar_data.then_some(&self.state.seen[..]);
+        let is_blocked = firmware::emergency_stop(pose, next, seen, &mut self.close_cycles);
         self.state.is_emergency_stop = is_blocked;
         let target = if is_blocked { None } else { next };
         // Only a new move is sent
@@ -179,11 +242,21 @@ impl Robot {
     }
 
     fn plan(&mut self, around: &Surroundings) {
+        let message = self.planning_message(around.tick);
+        if around.grid.is_none() {
+            let costs = firmware::known_grid(message.as_ref(), &self.state.opponents);
+            if self.state.known_grid.as_deref() != Some(&costs[..]) {
+                self.state.known_grid = Some(costs.into());
+            }
+        }
+        let pose = self.state.pose;
         self.path_on_its_way = self.state.goal.map(|goal| {
-            if around.uses_pathfinding {
-                firmware::plan_path(around.grid, self.state.pose, goal)
-            } else {
-                vec![goal]
+            if !around.uses_pathfinding {
+                return vec![goal];
+            }
+            match around.grid {
+                Some(grid) => firmware::plan_path_on(grid, pose, goal),
+                None => firmware::plan_path(message.as_ref(), &self.state.opponents, pose, goal),
             }
         });
     }
