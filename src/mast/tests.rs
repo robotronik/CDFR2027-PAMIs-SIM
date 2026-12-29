@@ -39,16 +39,26 @@ fn allies_of(table: &[u8]) -> Vec<(f32, f32)> {
 }
 
 #[test]
-fn a_running_match_answers_start_until_the_pami_has_started() {
+fn a_running_match_answers_start_to_every_pami_at_first_then_until_it_has_started() {
     let (mast, pami) = open();
     let mut world = World::new();
     world.execute(Command::StartMatch([true; 4]));
+    let assert_start = |has_started: u8, elapsed_ms: u32| {
+        let start = ask(&pami, &report(2, has_started, [0.0; 3]));
+        assert_eq!(start.len(), 8);
+        assert_eq!(start[..3], [1, 2, 1]);
+        assert_eq!(u32::from_le_bytes(start[4..8].try_into().unwrap()), elapsed_ms);
+    };
     world.advance(150);
     mast.show(&world, true);
-    let start = ask(&pami, &report(2, 0, [0.0; 3]));
-    assert_eq!(start.len(), 8);
-    assert_eq!(start[..3], [1, 2, 1]);
-    assert_eq!(u32::from_le_bytes(start[4..8].try_into().unwrap()), 1500);
+    assert_start(0, 1500);
+    assert_start(1, 1500);
+    world.advance(849);
+    mast.show(&world, true);
+    assert_start(1, 9990);
+    world.advance(1);
+    mast.show(&world, true);
+    assert_start(0, 10_000);
     let table = ask(&pami, &report(2, 1, [0.0; 3]));
     assert_eq!((table.len(), table[..2].to_vec()), (648, vec![1, 3]));
     // The 3 other simulated PAMIs, no main robot
@@ -88,6 +98,7 @@ fn a_real_pami_replaces_the_simulated_one() {
     let (mast, pami) = open();
     let mut world = World::new();
     world.execute(Command::StartMatch([true, true, false, false]));
+    world.advance(1000);
     mast.show(&world, true);
     ask(&pami, &report(2, 1, [100.0, 200.0, 0.0]));
     let simulated = world.history().now().robots[0].pose;
